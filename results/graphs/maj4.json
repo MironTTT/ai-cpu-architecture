@@ -1,0 +1,54 @@
+{
+  "format": "diffgraph",
+  "version": 1,
+  "task": "maj4",
+  "n_inputs": 4,
+  "n_outputs": 1,
+  "execution": "float",
+  "nodes": [
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "AVG",
+      "in": [
+        2,
+        0
+      ]
+    },
+    {
+      "op": "AVG",
+      "in": [
+        1,
+        3
+      ]
+    },
+    {
+      "op": "AVG",
+      "in": [
+        4,
+        5
+      ]
+    },
+    {
+      "op": "THRESHOLD",
+      "in": [
+        6
+      ],
+      "thr": 0.5
+    }
+  ],
+  "outputs": [
+    7
+  ],
+  "meta": {}
+}

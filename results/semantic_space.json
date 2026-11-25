@@ -1,0 +1,205 @@
+{
+  "engine": "torch-semantic",
+  "kind": "glove100-dense",
+  "space": {
+    "dim": 100,
+    "width": 512,
+    "n_words": 2000,
+    "quantize": "dense",
+    "drop_pcs": 0,
+    "retention": {
+      "corr": 0.9570172807496737,
+      "nn": 0.805,
+      "mean_top_cos": 0.6695639491081238,
+      "mean_cos": 0.00020670266530942172,
+      "corr_jl": 0.9570172807496737,
+      "nn_jl": 0.805
+    },
+    "vectors": "results/semantic/glove100-dense-w512.f32"
+  },
+  "tasks": {
+    "facts1": {
+      "task": "facts1",
+      "kind": "glove100-dense",
+      "width": 512,
+      "channels": [
+        "fact",
+        "query",
+        "neutral",
+        "distractor"
+      ],
+      "rows": 702,
+      "nodes": 1,
+      "depth": 1,
+      "structure": "n0 = BIND(query, fact)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × query",
+      "accuracy": 1.0,
+      "correct": 702,
+      "mean_cos": 0.5839571952819824,
+      "min_margin": 0.02242809534072876,
+      "median_margin": 0.1861545443534851,
+      "checksums": {
+        "x": 386860.80522149894,
+        "y": 218812.0
+      },
+      "ops": "soft",
+      "seconds": 2.44,
+      "solved": true,
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\facts1.json"
+    },
+    "facts2": {
+      "task": "facts2",
+      "kind": "glove100-dense",
+      "width": 512,
+      "channels": [
+        "fact",
+        "query_clause",
+        "query_role",
+        "neutral",
+        "distractor"
+      ],
+      "rows": 1404,
+      "nodes": 2,
+      "depth": 2,
+      "structure": "n0 = BIND(query_role, query_clause)\nn1 = BIND(n0, fact)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × query_clause",
+      "accuracy": 1.0,
+      "correct": 1404,
+      "mean_cos": 0.41204243898391724,
+      "min_margin": 1.0132789611816406e-06,
+      "median_margin": 0.12139667570590973,
+      "checksums": {
+        "x": 691097.681750421,
+        "y": 437624.0
+      },
+      "ops": "soft",
+      "seconds": 3.83,
+      "solved": true,
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\facts2.json"
+    },
+    "chain": {
+      "task": "chain",
+      "kind": "glove100-dense",
+      "width": 512,
+      "channels": [
+        "fact",
+        "f1",
+        "f2",
+        "gt",
+        "lt",
+        "neutral",
+        "distractor"
+      ],
+      "rows": 680,
+      "nodes": 2,
+      "depth": 2,
+      "structure": "n0 = BIND(lt, fact)\nn1 = BIND(f1, n0)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × f1 × f2 × gt × lt",
+      "accuracy": 1.0,
+      "correct": 680,
+      "mean_cos": 0.4525734782218933,
+      "min_margin": 0.03690040111541748,
+      "median_margin": 0.13639341294765472,
+      "checksums": {
+        "x": 351481.8812043641,
+        "y": 6043.0
+      },
+      "ops": "soft",
+      "seconds": 11.34,
+      "solved": true,
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\chain.json"
+    },
+    "analogy": {
+      "task": "analogy",
+      "kind": "glove100-dense",
+      "width": 512,
+      "channels": [
+        "a",
+        "b",
+        "c",
+        "distractor"
+      ],
+      "rows": 54,
+      "nodes": 2,
+      "depth": 2,
+      "structure": "n0 = MINUS(c, b)\nn1 = PLUS(n0, a)\nответ = поиск по лексикону среди 2000 слов\nвопрос: a × b × c",
+      "accuracy": 0.9074074074074074,
+      "correct": 49,
+      "mean_cos": 0.746783971786499,
+      "min_margin": -0.26537466049194336,
+      "median_margin": 0.10999929904937744,
+      "checksums": {
+        "x": 3182.6697476808604,
+        "y": 29466.0
+      },
+      "ops": "affine",
+      "seconds": 23.21,
+      "solved": false,
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\analogy.json"
+    }
+  },
+  "ablations": {
+    "shuf/facts1": {
+      "task": "facts1",
+      "variant": "shuf",
+      "accuracy": 0.9957264957264957,
+      "mean_cos": 0.5774984955787659,
+      "nodes": 1,
+      "structure": "n0 = BIND(query, fact)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × query"
+    },
+    "rand/facts1": {
+      "task": "facts1",
+      "variant": "rand",
+      "accuracy": 1.0,
+      "mean_cos": 0.5790925025939941,
+      "nodes": 1,
+      "structure": "n0 = BIND(query, fact)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × query"
+    },
+    "shuf/facts2": {
+      "task": "facts2",
+      "variant": "shuf",
+      "accuracy": 0.99002849002849,
+      "mean_cos": 0.40832415223121643,
+      "nodes": 2,
+      "structure": "n0 = BIND(query_clause, fact)\nn1 = BIND(query_role, n0)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × query_clause"
+    },
+    "shuf/chain": {
+      "task": "chain",
+      "variant": "shuf",
+      "accuracy": 0.03676470588235294,
+      "mean_cos": 0.06479977071285248,
+      "nodes": 1,
+      "structure": "n0 = BLEND(lt, fact)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × f1 × f2 × gt × lt"
+    },
+    "shuf/analogy": {
+      "task": "analogy",
+      "variant": "shuf",
+      "accuracy": 0.018518518518518517,
+      "mean_cos": 0.008548893965780735,
+      "nodes": 1,
+      "structure": "n0 = BLEND(c, a)\nответ = поиск по лексикону среди 2000 слов\nвопрос: a × b × c"
+    },
+    "rand/facts2": {
+      "task": "facts2",
+      "variant": "rand",
+      "accuracy": 1.0,
+      "mean_cos": 0.4090939164161682,
+      "nodes": 2,
+      "structure": "n0 = BIND(query_clause, fact)\nn1 = BIND(query_role, n0)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × query_clause"
+    },
+    "rand/chain": {
+      "task": "chain",
+      "variant": "rand",
+      "accuracy": 1.0,
+      "mean_cos": 0.484014093875885,
+      "nodes": 2,
+      "structure": "n0 = BIND(fact, gt)\nn1 = BIND(f2, n0)\nответ = поиск по лексикону среди 2000 слов\nвопрос: fact × f1 × f2 × gt × lt"
+    },
+    "rand/analogy": {
+      "task": "analogy",
+      "variant": "rand",
+      "accuracy": 0.0,
+      "mean_cos": -0.0005787036498077214,
+      "nodes": 0,
+      "structure": "ответ = поиск по лексикону среди 2000 слов\nвопрос: a × b × c"
+    }
+  },
+  "seconds": 205.98
+}

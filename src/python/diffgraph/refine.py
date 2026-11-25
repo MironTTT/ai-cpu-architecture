@@ -34,11 +34,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .export import HardGraph, apply_int
+from .export import HardGraph, arity_of
+from .model import ALL_OPS, UNARY_OPS
 from .tasks import Task
 
 #: Операции, допустимые в добивке (все сохраняют значения в {0, 1}).
 BOOLEAN_OPS: tuple[str, ...] = ("AND", "OR", "XOR", "NAND", "COPY")
+
+#: Операции для добивки мягкого графа. Это весь базис, кроме ``ADD``:
+#: сложение — единственная операция, которая выводит значение за пределы [0, 1]
+#: даже при входах из [0, 1], а мягкий граф обязан оставаться вероятностным.
+SOFT_SAFE_OPS: tuple[str, ...] = tuple(op for op in ALL_OPS if op != "ADD")
 
 #: Как заменить арифметические операции при переходе к булеву базису.
 #: На значениях 0/1 это тождественная замена.
@@ -54,6 +60,7 @@ class RefineResult:
     steps: int
     start_accuracy: float
     boolean: bool
+    skipped: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -62,30 +69,33 @@ class TruthTable:
 
     ``in_vecs[i]`` — маска входа ``i``: бит ``r`` равен значению входа на строке
     ``r`` таблицы истинности. ``target[o]`` — такая же маска для выхода ``o``.
+
+    ``max_rows`` ограничивает число строк. Для add8 полная таблица — это
+    65 536 бит на узел (8 КБ), и перебор соседства на ней стоит секунды на шаг.
+    Поиск тогда идёт по равномерной подвыборке, а итоговая точность всегда
+    пересчитывается на полной таблице.
     """
 
-    def __init__(self, task: Task) -> None:
+    def __init__(self, task: Task, max_rows: int | None = None, seed: int = 0) -> None:
         x, y = task.table()
+        if max_rows is not None and len(x) > max_rows:
+            rng = np.random.default_rng(seed)
+            keep = np.sort(rng.choice(len(x), max_rows, replace=False))
+            x, y = x[keep], y[keep]
+
         self.n_inputs = task.n_inputs
         self.n_outputs = task.n_outputs
         self.n_rows = len(x)
         self.full = (1 << self.n_rows) - 1
 
-        self.in_vecs: list[int] = []
-        for i in range(task.n_inputs):
-            mask = 0
-            for r, row in enumerate(x):
-                if int(row[i]):
-                    mask |= 1 << r
-            self.in_vecs.append(mask)
-
-        self.target: list[int] = []
-        for o in range(task.n_outputs):
-            mask = 0
-            for r, row in enumerate(y):
-                if int(row[o]):
-                    mask |= 1 << r
-            self.target.append(mask)
+        self.in_vecs: list[int] = [
+            int.from_bytes(np.packbits(x[:, i]).tobytes(), "little")
+            for i in range(task.n_inputs)
+        ]
+        self.target: list[int] = [
+            int.from_bytes(np.packbits(y[:, o]).tobytes(), "little")
+            for o in range(task.n_outputs)
+        ]
 
     def masks(self, ops: tuple[str, ...], src: tuple[tuple[int, int], ...]) -> list[int]:
         vals = list(self.in_vecs)
@@ -122,33 +132,22 @@ class TruthTable:
 # ---------------------------------------------------------------------------
 def accuracy(graph: HardGraph, x: np.ndarray, y: np.ndarray) -> float:
     """Доля примеров, где верны ВСЕ выходные биты."""
-    ok = 0
-    for row_x, row_y in zip(x, y):
-        if graph.simulate(row_x) == [int(v) for v in row_y]:
-            ok += 1
-    return ok / len(x)
+    pred = graph.simulate_all(x)
+    return float((pred == y).all(axis=1).mean())
 
 
 def bit_accuracy(graph: HardGraph, x: np.ndarray, y: np.ndarray) -> float:
     """Доля верных отдельных выходных битов."""
-    total = correct = 0
-    for row_x, row_y in zip(x, y):
-        for got, want in zip(graph.simulate(row_x), row_y):
-            total += 1
-            correct += int(got == int(want))
-    return correct / total if total else 0.0
+    pred = graph.simulate_all(x)
+    return float((pred == y).mean())
 
 
 def boolean_domain(graph: HardGraph, x: np.ndarray) -> bool:
     """Остаются ли все значения графа в {0, 1}."""
-    for row in x:
-        vals = [int(v) for v in row]
-        for j, op in enumerate(graph.ops):
-            a, b = graph.src[j]
-            vals.append(apply_int(op, vals[a], vals[b]))
-        if any(v not in (0, 1) for v in vals):
-            return False
-    return True
+    if graph.is_soft:
+        return False
+    vals = graph.simulate_all_nodes(x)
+    return bool(np.all((vals == 0) | (vals == 1)))
 
 
 # ---------------------------------------------------------------------------
@@ -279,14 +278,34 @@ def refine(
     max_nodes: int | None = None,
     plateau: int = 40,
     restarts: int = 6,
+    max_rows: int | None = None,
 ) -> RefineResult:
     """Локальный поиск по дискретным правкам структуры.
 
     На каждом шаге перебирается всё соседство; берётся строго лучшее. Если
     улучшений нет, делается случайный **нейтральный** шаг (точность та же) —
     иначе нельзя добавить узел, который сам по себе ещё ни к чему не подключён.
+
+    Граф с вероятностными узлами не добивается: весь поиск построен на булевых
+    масках, а значения ``AVG``/``THRESHOLD`` в {0, 1} не лежат. Такой граф
+    возвращается как есть с ``skipped=True``.
     """
-    tt = TruthTable(task)
+    if graph.is_soft:
+        x, y = task.table()
+        pred = (graph.simulate_all_float(x) >= 0.5).astype(np.int32)
+        ok = int((pred == y).all(axis=1).sum())
+        return RefineResult(
+            graph=graph,
+            accuracy=ok / len(x),
+            correct=ok,
+            total=len(x),
+            steps=0,
+            start_accuracy=ok / len(x),
+            boolean=False,
+            skipped=True,
+        )
+
+    tt = TruthTable(task, max_rows=max_rows, seed=seed)
     start = _to_boolean_basis(graph)
     limit = max_nodes if max_nodes is not None else len(start[0]) + 8
 
@@ -319,4 +338,241 @@ def refine(
         steps=total_steps,
         start_accuracy=tt.score(*start) / tt.n_rows,
         boolean=boolean_domain(result, x),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Добивка для графов с вероятностными узлами
+# ---------------------------------------------------------------------------
+def _clone(g: HardGraph) -> HardGraph:
+    return HardGraph(
+        task=g.task,
+        n_inputs=g.n_inputs,
+        n_outputs=g.n_outputs,
+        ops=list(g.ops),
+        src=list(g.src),
+        outputs=list(g.outputs),
+        thr=list(g.thr),
+        meta=dict(g.meta),
+    )
+
+
+def _soft_neighbors(g: HardGraph, pool: tuple[str, ...], allow_insert: bool = True):
+    """Всё соседство мягкого графа.
+
+    Ходы: сменить операцию узла, переподключить узел, удалить узел, вставить
+    новый узел прямо на выход. Последний ход — составной (создать узел и
+    подключить его), именно его не хватает градиенту: новый узел, пока он не
+    подключён к выходу, получает нулевой градиент.
+
+    ``allow_insert=False`` отключает вставку. Это нужно, когда граф уже решает
+    задачу: тогда мы не ищем, чем его дополнить, а ищем, что из него убрать.
+    """
+    n = g.n_nodes
+    slots = g.n_inputs + n
+
+    for j in range(n):
+        for op in pool:
+            if op != g.ops[j]:
+                h = _clone(g)
+                h.ops[j] = op
+                yield h
+
+    for j in range(n):
+        node = g.n_inputs + j
+        for a in range(node):
+            for b in range(node):
+                if (a, b) == g.src[j]:
+                    continue
+                h = _clone(g)
+                h.src[j] = (a, b)
+                yield h
+
+    for j in range(n):
+        yield _remove_node(g, j)
+
+    if not allow_insert:
+        return
+
+    for op in pool:
+        unary = op in UNARY_OPS
+        for a in range(slots):
+            for b in range(1 if unary else slots):
+                for o in range(g.n_outputs):
+                    h = _clone(g)
+                    h.ops.append(op)
+                    h.src.append((a, b))
+                    h.thr.append(0.5)
+                    h.outputs[o] = slots
+                    yield h
+
+
+def _remove_node(g: HardGraph, j: int) -> HardGraph:
+    """Удалить узел ``j``, заменив все ссылки на него его первым входом."""
+    node = g.n_inputs + j
+    repl = g.src[j][0]
+
+    def m(x: int) -> int:
+        if x == node:
+            return repl
+        return x - 1 if x > node else x
+
+    ops = g.ops[:j] + g.ops[j + 1 :]
+    src = g.src[:j] + g.src[j + 1 :]
+    return HardGraph(
+        task=g.task,
+        n_inputs=g.n_inputs,
+        n_outputs=g.n_outputs,
+        ops=ops,
+        src=[(m(a), m(b)) for a, b in src],
+        outputs=[m(o) for o in g.outputs],
+        thr=g.thr[:j] + g.thr[j + 1 :],
+        meta=dict(g.meta),
+    )
+
+
+def _simplify(g: HardGraph, score, target: int, rounds: int = 60) -> HardGraph:
+    """Убрать всё, без чего граф остаётся правильным.
+
+    Поиск идёт нейтральными шагами и накапливает «мусор»: узлы, которые
+    ничего не решают, копии входов, лишние обёртки. Здесь каждое такое
+    упрощение проверяется и откатывается, если ломает точность. В итоге
+    остаётся структура, которую не стыдно показать.
+    """
+    for _ in range(rounds):
+        changed = False
+
+        for j in range(g.n_nodes):
+            h = _remove_node(g, j)
+            if score(h) >= target:
+                g, changed = h, True
+                break
+        if changed:
+            continue
+
+        # Заменить операцию на копию одного из входов — дешевле и понятнее.
+        for j in range(g.n_nodes):
+            if g.ops[j] == "COPY":
+                continue
+            for k in (0, 1):
+                if arity_of(g.ops[j]) == 1 and k == 1:
+                    continue
+                h = _clone(g)
+                h.ops[j] = "COPY"
+                h.src[j] = (g.src[j][k], 0)
+                if score(h) >= target:
+                    g, changed = h, True
+                    break
+            if changed:
+                break
+        if not changed:
+            break
+
+    return g
+
+
+def refine_soft(
+    graph: HardGraph,
+    task: Task,
+    max_steps: int = 150,
+    seed: int = 0,
+    plateau: int = 30,
+    restarts: int = 4,
+    max_nodes: int | None = None,
+) -> RefineResult:
+    """Дискретная добивка графа, в котором есть вероятностные узлы.
+
+    Отличие от булевой добивки — в способе считать значение. Там значение узла
+    было битовой маской, и вся проверка структуры сводилась к нескольким
+    побитовым операциям над целыми числами. Здесь значения — вероятности, их
+    приходится считать честно на ``float``, поэтому проверка одной структуры
+    дороже. Зато таблица maj4 — всего 16 строк, и полный перебор соседства
+    остаётся быстрым.
+
+    Порог срабатывания — «строго больше половины строк решено верно»: мягкий
+    выход сравнивается с 0.5, как это сделает C++.
+    """
+    x, y = task.table()
+    y = y.astype(np.int64)
+    pool = SOFT_SAFE_OPS
+
+    def score(g: HardGraph) -> int:
+        pred = (g.simulate_all_float(x) >= 0.5).astype(np.int64)
+        return int((pred == y).all(axis=1).sum())
+
+    start = graph
+    limit = max_nodes if max_nodes is not None else start.n_nodes + 6
+    start_correct = score(start)
+    total = len(x)
+
+    def key(g: HardGraph) -> tuple[int, int]:
+        """Сначала точность, потом размер: из двух правильных графов лучше меньший."""
+        c = score(g)
+        return (c, -g.n_nodes) if c >= total else (c, 0)
+
+    # Два старта: найденное градиентом и «с чистого листа». Градиент часто
+    # оставляет один случайный узел, и из него локальный поиск приходит в
+    # разные по размеру решения — берём то, что меньше при той же точности.
+    seeds = [start]
+    if start.n_nodes <= 2 and total <= 4096:
+        seeds.append(
+            HardGraph(
+                task=task.name,
+                n_inputs=task.n_inputs,
+                n_outputs=task.n_outputs,
+                ops=["AVG"] * task.n_outputs,
+                src=[(0, 1)] * task.n_outputs,
+                outputs=[task.n_inputs + i for i in range(task.n_outputs)],
+                thr=[0.5] * task.n_outputs,
+                meta=dict(graph.meta),
+            )
+        )
+
+    best, best_key, total_steps = start, key(start), 0
+    for seed_graph in seeds:
+        for r in range(restarts):
+            rng = random.Random(seed + r)
+            cur, cur_key = seed_graph, key(seed_graph)
+            stale = 0
+            for _ in range(max_steps):
+                total_steps += 1
+                stale += 1
+                grown = cur.n_nodes >= limit
+
+                best_h, best_k = None, cur_key
+                for h in _soft_neighbors(cur, pool, allow_insert=not grown):
+                    k = key(h)
+                    if k > best_k:
+                        best_h, best_k = h, k
+                if best_h is not None:
+                    cur, cur_key, stale = best_h, best_k, 0
+                    if cur_key > best_key:
+                        best, best_key = cur, cur_key
+                    continue
+
+                # Локальный максимум: случайный нейтральный шаг, чтобы не застрять.
+                if stale > plateau:
+                    break
+                moves = [
+                    h
+                    for h in _soft_neighbors(cur, pool, allow_insert=not grown)
+                    if key(h) == cur_key
+                ]
+                if not moves:
+                    break
+                cur = rng.choice(moves)
+
+            if best_key[0] >= total and best.n_nodes <= 2 * task.n_outputs + 1:
+                break
+
+    best = _simplify(best, score, best_key[0])
+    result = best.pruned()
+    return RefineResult(
+        graph=result,
+        accuracy=best_key[0] / total,
+        correct=best_key[0],
+        total=total,
+        steps=total_steps,
+        start_accuracy=start_correct / total,
+        boolean=False,
     )

@@ -1,0 +1,73 @@
+{
+  "engine": "torch-word",
+  "torch_version": "2.15.0+cpu",
+  "config": {
+    "kind": "hash",
+    "width": 512,
+    "ops": "soft",
+    "loss": "ce",
+    "steps": 700,
+    "restarts": 3,
+    "lr": 0.05,
+    "batch": 128,
+    "refine": 0
+  },
+  "lexicon": {
+    "kind": "hash",
+    "width": 512,
+    "words": 500,
+    "nouns": 400,
+    "verbs": 100,
+    "roles": 6,
+    "max_abs_cos": 0.20703125,
+    "rms_cos": 0.0441250996591919,
+    "mean_abs_cos": 0.03514879759519038,
+    "theory_rms": 0.044194173824159216
+  },
+  "tasks": {
+    "svo1": {
+      "task": "svo1",
+      "kind": "hash",
+      "width": 512,
+      "channels": [
+        "fact",
+        "query",
+        "neutral",
+        "distractor"
+      ],
+      "depth": 1,
+      "nodes": 1,
+      "structure": "n0 = BIND(query, fact)\nответ = поиск по лексикону среди 500 слов\nвопрос: query",
+      "rows": 15000,
+      "train_rows": 10911,
+      "unseen_rows": 4089,
+      "checksums": {
+        "x": 7603226.0,
+        "y": 4234218.0
+      },
+      "accuracy": 1.0,
+      "correct": 15000,
+      "accuracy_seen": 1.0,
+      "accuracy_unseen": 1.0,
+      "by_role": {
+        "subj": 1.0,
+        "verb": 1.0,
+        "obj": 1.0
+      },
+      "by_depth": {
+        "простая": 1.0,
+        "составная": null
+      },
+      "mean_cos": 0.5774355530738831,
+      "cos_theory": 0.5773502691896262,
+      "min_margin": 0.3225291073322296,
+      "median_margin": 0.44443267583847046,
+      "ops": "soft",
+      "loss": "ce",
+      "seconds": 5.57,
+      "solved": true,
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\svo1.json"
+    }
+  },
+  "seconds": 6.53
+}

@@ -27,8 +27,8 @@ import torch
 import torch.nn.functional as F
 
 from .export import HardGraph
-from .model import DifferentiableGraph, OPS
-from .refine import bit_accuracy, refine
+from .model import HARD_OPS, SOFT_OPS, DifferentiableGraph
+from .refine import bit_accuracy, refine, refine_soft
 from .tasks import Task
 
 
@@ -47,6 +47,15 @@ class TrainConfig:
     refine_steps: int = 120      # 0 = без дискретной добивки
     eval_every: int = 25
     verbose: bool = True
+    #: Базис операций. По умолчанию только жёсткие — так воспроизводятся
+    #: результаты, полученные до появления вероятностных узлов.
+    ops: tuple[str, ...] = HARD_OPS
+    #: Добивка идёт по таблицам истинности и умеет только булев базис, поэтому
+    #: для мягких графов она отключается автоматически.
+    refine_soft: bool = False
+    #: Сколько строк таблицы давать добивке (None = все). На add8 полная
+    #: таблица делает перебор соседства невыносимо дорогим.
+    refine_rows: int | None = None
 
 
 @dataclass
@@ -86,6 +95,7 @@ class TrainResult:
 
     def summary(self) -> dict[str, Any]:
         b = self.best
+        soft_nodes = sum(1 for op in b.graph.ops if op in SOFT_OPS)
         return {
             "task": self.task.name,
             "accuracy_examples": b.acc_examples,
@@ -94,6 +104,8 @@ class TrainResult:
             "refined": b.refined,
             "boolean_domain": b.boolean,
             "bit_exact": b.bit_exact,
+            "execution": b.graph.execution,
+            "soft_nodes": soft_nodes,
             "nodes": b.graph.n_nodes,
             "edges": b.graph.edge_count(),
             "ops": list(b.graph.ops),
@@ -114,12 +126,34 @@ def _hard_graph(model: DifferentiableGraph, task: Task) -> HardGraph:
         src=src.tolist(),
         ops=ops.tolist(),
         outputs=outs.tolist(),
+        op_names=model.op_names,
+        thr=model.discrete_thresholds(),
     )
     return graph.pruned()
 
 
+def _bit_accuracy(graph: HardGraph, task: Task) -> float:
+    """Точность по отдельным выходным битам — с учётом режима исполнения."""
+    x, y = task.table()
+    if graph.is_soft:
+        pred = (graph.simulate_all_float(x) >= 0.5).astype(np.int64)
+    else:
+        pred = graph.simulate_all(x)
+    return float((pred == y).mean())
+
+
+def _example_accuracy(graph: HardGraph, task: Task) -> float:
+    """Доля примеров, где верны все выходные биты."""
+    x, y = task.table()
+    if graph.is_soft:
+        pred = (graph.simulate_all_float(x) >= 0.5).astype(np.int64)
+    else:
+        pred = graph.simulate_all(x)
+    return float((pred == y).all(axis=1).mean())
+
+
 def evaluate(model: DifferentiableGraph, task: Task) -> Candidate:
-    """Дискретная точность + проверка совпадения с целочисленной семантикой."""
+    """Дискретная точность + проверка совпадения с симуляцией экспорта."""
     x_np, y_np = task.table()
     x = torch.from_numpy(x_np).float()
     y = torch.from_numpy(y_np)
@@ -127,11 +161,15 @@ def evaluate(model: DifferentiableGraph, task: Task) -> Candidate:
     out = model.discrete_outputs(x)                 # [N, O], float
     graph = _hard_graph(model, task)
 
-    # Тот же граф, но на целых числах — ровно так его исполнит C++.
-    int_rows = [graph.simulate(row) for row in x_np]
-    int_out = torch.tensor(int_rows, dtype=torch.float32)
+    # Тот же граф, но исполненный по семантике экспорта: целочисленной для
+    # жёстких графов и float — для графов с вероятностными узлами.
+    if graph.is_soft:
+        ref_np = graph.simulate_all_float(x_np)
+    else:
+        ref_np = graph.simulate_all(x_np).astype(np.float32)
+    ref = torch.from_numpy(ref_np)
 
-    bit_exact = bool(torch.allclose(out, int_out, atol=1e-5))
+    bit_exact = bool(torch.allclose(out, ref, atol=1e-5))
     pred = (out >= 0.5).int()
     acc_bits = (pred == y).float().mean().item()
     acc_examples = (pred == y).all(dim=1).float().mean().item()
@@ -141,6 +179,7 @@ def evaluate(model: DifferentiableGraph, task: Task) -> Candidate:
         acc_examples=acc_examples,
         acc_bits=acc_bits,
         bit_exact=bit_exact,
+        boolean=not graph.is_soft,
     )
 
 
@@ -148,7 +187,7 @@ def evaluate(model: DifferentiableGraph, task: Task) -> Candidate:
 def train_once(task: Task, cfg: TrainConfig, seed: int) -> tuple[Candidate, Candidate]:
     """Один прогон обучения. Возвращает (лучший на этом прогоне, финальный)."""
     torch.manual_seed(seed)
-    model = DifferentiableGraph(task.n_inputs, task.n_outputs, cfg.n_nodes)
+    model = DifferentiableGraph(task.n_inputs, task.n_outputs, cfg.n_nodes, cfg.ops)
     opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(
         opt, T_max=max(1, cfg.steps), eta_min=cfg.lr * 0.02
@@ -237,17 +276,38 @@ def train(
     # поиска, и он явно отделён в отчёте.
     if not best.solved and cfg.refine_steps > 0:
         before = best.acc_examples
-        rr = refine(best.graph, task, max_steps=cfg.refine_steps, seed=seed0)
+        if best.graph.is_soft:
+            rr = refine_soft(
+                best.graph,
+                task,
+                max_steps=cfg.refine_steps,
+                seed=seed0,
+                max_nodes=cfg.n_nodes + 8,
+            )
+        else:
+            rr = refine(
+                best.graph,
+                task,
+                max_steps=cfg.refine_steps,
+                seed=seed0,
+                max_rows=cfg.refine_rows,
+            )
+        # Выход мягкого графа — вероятность; делаем порог явным узлом, чтобы
+        # граф выдавал бит, а не «число, которое загрузчик сравнит с 0.5».
+        out_graph = rr.graph.with_output_threshold() if rr.graph.is_soft else rr.graph
+        refined_bits = _bit_accuracy(out_graph, task)
+        refined_acc = _example_accuracy(out_graph, task)
+
         if cfg.verbose:
             log(
-                f"    добивка структуры: {before * 100:.2f}% -> {rr.accuracy * 100:.2f}%  "
+                f"    добивка структуры: {before * 100:.2f}% -> {refined_acc * 100:.2f}%  "
                 f"({rr.steps} шагов)"
             )
         best = Candidate(
-            graph=rr.graph,
-            acc_examples=rr.accuracy,
-            acc_bits=bit_accuracy(rr.graph, *task.table()),
-            bit_exact=True,          # граф дискретный, семантика — целочисленная
+            graph=out_graph,
+            acc_examples=refined_acc,
+            acc_bits=refined_bits,
+            bit_exact=True,          # граф дискретный, семантика экспорта точная
             loss=best.loss,
             seed=best.seed,
             step=best.step,

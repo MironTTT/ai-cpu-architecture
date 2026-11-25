@@ -1,0 +1,75 @@
+{
+  "format": "diffgraph",
+  "version": 1,
+  "mode": "concept",
+  "task": "logic1",
+  "width": 16,
+  "n_inputs": 5,
+  "n_outputs": 1,
+  "execution": "float",
+  "channels": [
+    "fact",
+    "rule",
+    "query",
+    "identity",
+    "distractor"
+  ],
+  "readout": {
+    "query_channel": 2,
+    "reduce": "mean",
+    "outputs": [
+      5
+    ]
+  },
+  "nodes": [
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "BIND",
+      "in": [
+        1,
+        0
+      ]
+    }
+  ],
+  "outputs": [
+    5
+  ],
+  "dataset": {
+    "schema": "logic-v1",
+    "task": "logic1",
+    "width": 16,
+    "n_concepts": 15,
+    "conf_grid": [
+      1.0,
+      0.9,
+      0.75
+    ],
+    "continuations": 1
+  },
+  "meta": {
+    "seed": 0,
+    "restart": 0,
+    "step": 125,
+    "accuracy": 1.0,
+    "mae": 1e-08,
+    "nodes": 1,
+    "ops": "soft",
+    "curriculum": true,
+    "refined": false,
+    "seconds": 2.18
+  }
+}

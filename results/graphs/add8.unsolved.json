@@ -1,0 +1,207 @@
+{
+  "format": "diffgraph",
+  "version": 1,
+  "task": "add8",
+  "n_inputs": 16,
+  "n_outputs": 9,
+  "execution": "float",
+  "nodes": [
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "XOR",
+      "in": [
+        10,
+        1
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        14,
+        5
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        17,
+        11
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        8,
+        0
+      ]
+    },
+    {
+      "op": "SOFT_NOT",
+      "in": [
+        7
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        7,
+        15
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        18,
+        17
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        15,
+        11
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        21,
+        14
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        1,
+        9
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        18,
+        16
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        6,
+        17
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        22,
+        20
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        3,
+        2
+      ]
+    },
+    {
+      "op": "SOFT_NOT",
+      "in": [
+        29
+      ]
+    },
+    {
+      "op": "SOFT_NOT",
+      "in": [
+        23
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        30,
+        26
+      ]
+    },
+    {
+      "op": "XOR",
+      "in": [
+        16,
+        2
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        28,
+        31
+      ]
+    },
+    {
+      "op": "SOFT_XOR",
+      "in": [
+        11,
+        29
+      ]
+    }
+  ],
+  "outputs": [
+    19,
+    25,
+    33,
+    35,
+    34,
+    32,
+    27,
+    24,
+    7
+  ],
+  "meta": {}
+}

@@ -9,14 +9,17 @@
     python -m diffgraph --all
 """
 
-from .export import HardGraph, apply_int
-from .model import OPS, DifferentiableGraph
+from .export import HardGraph, apply_float, apply_int
+from .model import ALL_OPS, HARD_OPS, OPS, SOFT_OPS, DifferentiableGraph
 from .refine import RefineResult, TruthTable, refine
 from .tasks import TASKS, Task, get_task
 from .train import Candidate, TrainConfig, TrainResult, evaluate, train
 
 __all__ = [
+    "ALL_OPS",
+    "HARD_OPS",
     "OPS",
+    "SOFT_OPS",
     "Candidate",
     "DifferentiableGraph",
     "HardGraph",
@@ -26,6 +29,7 @@ __all__ = [
     "TrainConfig",
     "TrainResult",
     "TruthTable",
+    "apply_float",
     "apply_int",
     "evaluate",
     "get_task",

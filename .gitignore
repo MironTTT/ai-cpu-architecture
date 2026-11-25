@@ -230,6 +230,16 @@ __pycache__/
 *.gguf
 *.bin
 
+# --- Этап 7: скачанные эмбеддинги и спроецированные кодбуки ---
+# GloVe (~65 МБ) и .f32-кодбук (4 МБ) — воспроизводимые артефакты, а не код.
+# Пересобираются одной командой:
+#     python -m diffgraph.sem_cli build --kind glove100-dense
+# В git попадают только графы (results/graphs/*.json) и отчёт
+# (results/semantic_space.json) — по ним C++ и проверяет работу.
+data/glove/
+results/semantic/*.f32
+results/semantic/*.npy
+
 # --- Результаты экспериментов ---
 # JSON-файлы игнорируются ВЕЗДЕ, кроме папки results/ — там они и живут.
 *.json

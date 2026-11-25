@@ -1,0 +1,33 @@
+{
+  "format": "diffgraph",
+  "version": 1,
+  "task": "maj4",
+  "n_inputs": 4,
+  "n_outputs": 1,
+  "execution": "float",
+  "nodes": [
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "SOFT_OR",
+      "in": [
+        0,
+        2
+      ]
+    }
+  ],
+  "outputs": [
+    4
+  ],
+  "meta": {}
+}

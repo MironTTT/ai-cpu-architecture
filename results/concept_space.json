@@ -1,0 +1,68 @@
+{
+  "engine": "torch-concept",
+  "torch_version": "2.15.0+cpu",
+  "config": {
+    "width": 16,
+    "ops": "soft",
+    "n_nodes": null,
+    "steps": 1000,
+    "restarts": 6,
+    "lr": 0.08,
+    "curriculum": true,
+    "refine": 60
+  },
+  "tasks": {
+    "logic1": {
+      "task": "logic1",
+      "width": 16,
+      "channels": [
+        "fact",
+        "rule",
+        "query",
+        "identity",
+        "distractor"
+      ],
+      "nodes": 1,
+      "inputs": 5,
+      "accuracy": 1.0,
+      "correct": 7560,
+      "rows": 7560,
+      "mae": 1e-08,
+      "max_err": 6e-08,
+      "accuracy_gradient": 1.0,
+      "mae_gradient": 1e-08,
+      "refined": false,
+      "solved": true,
+      "seconds": 2.18,
+      "structure": "n0 = BIND(rule, fact)\nout = sim(n0, query)",
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\logic1.json"
+    },
+    "logic2": {
+      "task": "logic2",
+      "width": 16,
+      "channels": [
+        "fact",
+        "rule1",
+        "rule2",
+        "query",
+        "identity",
+        "distractor"
+      ],
+      "nodes": 2,
+      "inputs": 6,
+      "accuracy": 1.0,
+      "correct": 16800,
+      "rows": 16800,
+      "mae": 1e-08,
+      "max_err": 6e-08,
+      "accuracy_gradient": 1.0,
+      "mae_gradient": 1e-08,
+      "refined": false,
+      "solved": true,
+      "seconds": 14.36,
+      "structure": "n0 = BIND(rule1, fact)\nn1 = BIND(n0, rule2)\nout = sim(n1, query)",
+      "export": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\logic2.json"
+    }
+  },
+  "seconds": 17.528
+}
