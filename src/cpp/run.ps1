@@ -1,18 +1,7 @@
-﻿# run.ps1 — собрать (если нужно) и запустить graph_evolve, сохранив лог.
+﻿# run.ps1 - build graph_evolve if needed, run it, log to results/last_run.log.
 #
-# Примеры:
-#     .\run.ps1
-#     .\run.ps1 --json
-#     .\run.ps1 --evolve --from-random --gens 50
-#     .\run.ps1 -Rebuild            # принудительно пересобрать
-#     .\run.ps1 -Graphs             # исполнить графы, обученные в Python
-#     .\run.ps1 -Train              # обучить графы в Python и сразу проверить
-#     .\run.ps1 -Concepts           # обучить концепт-графы (логика) и проверить
-#     .\run.ps1 -Words              # обучить словарные графы (500 слов) и проверить
-#     .\run.ps1 -Semantic           # обучить семантические графы (GloVe, 2000 слов)
-#     .\run.ps1 -Structural         # собрать структурный add8 и проверить его
-#
-# Лог пишется в results/last_run.log и одновременно печатается в консоль.
+# Flags: -Rebuild -Graphs -Train -Concepts -Words -Semantic -Structural -Generate;
+# extra args go to the exe.
 
 param(
     [switch]$Rebuild,
@@ -22,20 +11,19 @@ param(
     [switch]$Words,
     [switch]$Semantic,
     [switch]$Structural,
+    [switch]$Generate,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Rest
 )
 
-# Словарные графы лежат в той же папке, что и остальные, поэтому -Graphs после
-# -Words должен брать только их: иначе один прогон смешал бы лексикон и логику.
-# То же для -Semantic: у этих графов другой кодбук (GloVe), другой лексикон
-# (2000 слов) и 8 ролей вместо 6 — в общую сводку их мешать нельзя.
+# All graph JSONs share one folder: -Graphs after -Words takes only svo*, and
+# after -Semantic only the GloVe graphs (different codebook and lexicon).
 $WordOnly     = $false
 $SemanticOnly = $false
 
 $ErrorActionPreference = 'Stop'
 
-# Кириллица в консоли: без этого вывод exe и Python может поехать.
+# UTF-8 console, or Cyrillic output from the exe/Python is mangled.
 try {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $env:PYTHONIOENCODING = 'utf-8'
@@ -55,8 +43,7 @@ if ($Rebuild -or -not (Test-Path $exe)) {
 if (-not (Test-Path $results)) { New-Item -ItemType Directory -Path $results | Out-Null }
 $log = Join-Path $results 'last_run.log'
 
-# Найти интерпретатор с torch. Проверяем именно импорт: find_spec не поймает
-# битую установку.
+# Find an interpreter with torch; test the real import, find_spec misses broken installs.
 function Resolve-Python {
     $py = Join-Path $root '.venv\Scripts\python.exe'
     if (-not (Test-Path $py)) {
@@ -77,7 +64,6 @@ function Resolve-Python {
     return $py
 }
 
-# -Train: обучить структуру графа в Python (PyTorch), затем сразу проверить.
 if ($Train) {
     $py = Resolve-Python
 
@@ -89,16 +75,12 @@ if ($Train) {
         if ($a -eq '--json') { $hasJson = $true }
     }
 
-    # По умолчанию — быстрый набор в жёстком базисе. add8 в него НЕ входит:
-    # чистый градиент на нём не сходится, а один рестарт идёт минуты. maj4 в
-    # него тоже не входит: она решается только вероятностным базисом, а --ops
-    # один на весь запуск, поэтому её учат отдельной командой:
-    #     .\run.ps1 -Train --task maj4 --ops all --nodes 6
-    # Нужен add8 — собирайте структурно: .\run.ps1 -Structural
+    # Defaults: parity4 + add2. add8 does not converge under pure gradient; maj4
+    # needs --ops all: .\run.ps1 -Train --task maj4 --ops all --nodes 6.
     if (-not $hasTask) {
         $Rest = @('--task', 'parity4', '--task', 'add2') + $Rest
     }
-    # Сводку пишем всегда: иначе results/diff_graph_training.json отстаёт от кода.
+    # Keep results/diff_graph_training.json in sync.
     if (-not $hasJson) { $Rest += '--json' }
 
     Write-Host "Обучение структуры графа"
@@ -113,7 +95,7 @@ if ($Train) {
         Pop-Location
     }
     if ($trainCode -ne 0) {
-        # Это не поломка скрипта: обучение вернуло «не все задачи решены».
+        # Not a failure: training reports unsolved tasks.
         Write-Host ""
         Write-Host "Обучение завершилось с кодом $trainCode — не все задачи решены на 100%."
         Write-Host "Смотрите на итог выше, а не на эту строку. Типичные случаи:"
@@ -127,7 +109,6 @@ if ($Train) {
     Write-Host ""
 }
 
-# -Concepts: обучить концепт-графы (дедукция на векторах) и сразу проверить их.
 if ($Concepts) {
     $py = Resolve-Python
 
@@ -153,7 +134,6 @@ if ($Concepts) {
         Pop-Location
     }
     if ($conceptCode -ne 0) {
-        # Код 1 — это «не все задачи решены», а не поломка скрипта.
         Write-Host ""
         Write-Host "Концепт-обучение вернуло $conceptCode — не все задачи решены на 100%."
         Write-Host "Типичные причины: мало шагов/рестартов, --no-curriculum на цепочке,"
@@ -166,7 +146,6 @@ if ($Concepts) {
     Write-Host ""
 }
 
-# -Words: обучить словарные графы (лексикон 500 слов, вопрос по роли) и проверить.
 if ($Words) {
     $py = Resolve-Python
 
@@ -192,7 +171,6 @@ if ($Words) {
         Pop-Location
     }
     if ($wordCode -ne 0) {
-        # Код 1 — «не все задачи решены», а не поломка скрипта.
         Write-Host ""
         Write-Host "Словарное обучение вернуло $wordCode — не все задачи решены на 100%."
         Write-Host "svo2 и svo12 ищутся дольше: частичного сигнала нет, пока не найдено"
@@ -206,7 +184,6 @@ if ($Words) {
     Write-Host ""
 }
 
-# -Semantic: обучить семантические графы (GloVe, 2000 слов) и проверить их.
 if ($Semantic) {
     $py = Resolve-Python
 
@@ -221,9 +198,7 @@ if ($Semantic) {
     }
     if (-not $hasTask) { $Rest = @('--all') + $Rest }
     if (-not $hasJson) { $Rest += '--json' }
-    # Контрольный опыт входит в умолчание: именно он показывает, что аналогии
-    # держатся на смысле (на случайных векторах 0%). Без него сводка теряет
-    # главное число этапа, а стоит он ~3 минуты вместо 45 секунд.
+    # Ablation on by default: proves analogies rest on meaning (0% on random vectors).
     if (-not $hasAblate) { $Rest += '--ablate'; $Rest += 'both' }
 
     Write-Host "Обучение семантических графов (GloVe, 2000 слов, аналогии)"
@@ -237,9 +212,7 @@ if ($Semantic) {
     } finally {
         Pop-Location
     }
-    # Код возврата у sem_cli — это код поломки, а не «не все 100%»: аналогии
-    # упираются в потолок геометрии GloVe (90.74%), и это штатный результат,
-    # при котором sem_cli возвращает 0.
+    # Non-zero = real failure, not "not 100%": GloVe caps analogies at 90.74% (normal, code 0).
     if ($semCode -ne 0) {
         Write-Host ""
         Write-Host "Семантическое обучение вернуло $semCode."
@@ -253,7 +226,6 @@ if ($Semantic) {
     Write-Host ""
 }
 
-# -Structural: собрать структурный граф (add8, ripple-carry) и проверить его.
 if ($Structural) {
     $py = Resolve-Python
 
@@ -275,12 +247,12 @@ if ($Structural) {
     Write-Host ""
 }
 
-# -Graphs: исполнить все графы, которые обучил Python (results/graphs/*.json).
 if ($Graphs) {
     $graphDir = Join-Path $results 'graphs'
     $semNames = @('facts1.json', 'facts2.json', 'chain.json', 'analogy.json')
     $files = @(Get-ChildItem -Path $graphDir -Filter *.json -ErrorAction SilentlyContinue |
                Where-Object { $_.Name -notlike '*.unsolved.json' } |
+               Where-Object { $_.Name -notlike 'graphgpt*.json' } |
                Where-Object { -not $WordOnly -or $_.Name -like 'svo*' } |
                Where-Object { -not $SemanticOnly -or $semNames -contains $_.Name } |
                Where-Object { $SemanticOnly -or $WordOnly -or $semNames -notcontains $_.Name } |
@@ -293,7 +265,11 @@ if ($Graphs) {
     $Rest += '--json'
 }
 
-# Аргументы передаются как есть: .\run.ps1 --digits 9 --examples 500
+if ($Generate) {
+    if ($null -eq $Rest) { $Rest = @() }
+    $Rest = @('--generate', (Join-Path $results 'graphs\graphgpt.json')) + $Rest
+}
+
 $output = & $exe @Rest 2>&1
 $code   = $LASTEXITCODE
 

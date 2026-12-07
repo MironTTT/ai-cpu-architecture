@@ -1,71 +1,7 @@
-"""Задача на реальных словах: субъект-действие-объект и вопрос к тройке.
+"""Word task: SVO triples bound by role, with questions as role vectors.
 
-Что моделируется
-----------------
-Тройка ``(S, V, O)`` — «собака ест мясо» — кодируется в VSA-суперпозицию
-роль-заполнитель::
-
-    F = S ⊗ r_subj + V ⊗ r_verb + O ⊗ r_obj                     (1)
-
-где ``⊗`` — поэлементное произведение (BIND), а ``r_*`` — векторы ролей.
-Вопрос — это вектор роли: «кто?» = ``r_subj``, «что делает?» = ``r_verb``,
-«что?» = ``r_obj``. Ответ получается **развязыванием**::
-
-    F ⊗ r_subj = S + (шум от V и O)                             (2)
-
-Шум от остальных слагаемых ортогонален ``S``: он связан с другими ролями,
-поэтому его скалярное произведение с любым словом лексикона близко к нулю.
-Граф должен найти именно (2), то есть один ``BIND``.
-
-Почему не «Собака ⊗ Ест = Мясо»
--------------------------------
-Потому что произведение двух случайных ``±1``-векторов — снова случайный
-вектор, и он не равен вектору никакого слова. Равенство ``h_S ⊗ h_V = h_O``
-выполняется только в группе Адамара (``h_a ⊙ h_b = h_{a xor b}``), где
-«словарь» — это вся группа, а семантика — сложение индексов по модулю два. На
-настоящих эмбеддингах такого равенства нет и быть не может. Поэтому «связать
-субъект с действием» в VSA означает «положить их в одну суперпозицию под
-разными ролями», а не «перемножить и получить третье слово».
-
-Три задачи
-----------
-``svo1`` — одна тройка, один вопрос, 4 канала. Нужна одна связка:
-``BIND(fact, query)``. Глубина 1.
-
-``svo2`` — две тройки в одной суперпозиции, каждая под своей ролью клаузы,
-вопрос составной: «в первой клаузе — кто?». Роль клаузы и роль вопроса лежат
-в **разных каналах**, поэтому нужны две связки:
-``BIND(BIND(fact, query_clause), query_role)``. Глубина 2.
-
-``svo12`` — то же, что ``svo2``, но часть строк — простые вопросы, у которых
-канал клаузы нейтрален (``BIND(fact, neutral) = fact``). Это не поблажка, а
-модель реальной речи: простые и составные вопросы идут вперемешку, и именно
-простая половина даёт градиенту первую опору. Прямое следствие: один и тот же
-граф ``BIND(BIND(fact, q_clause), q_role)`` решает и простые, и составные
-строки, потому что нейтральный элемент — единица связывания.
-
-Нейтральный канал — это все единицы, а не ноль: ``BIND(x, 1) = x``. Поэтому
-«нет клаузы» и «клауза номер ноль» — разные вещи, и граф обязан различать их
-только через данные, а не через особый случай в коде.
-
-Что здесь честно проверить
---------------------------
-1. Слова, которых **не было в обучении** (10% существительных и 10% глаголов),
-   остаются в контрольной таблице. Если граф выучил операцию, а не таблицу, он
-   ответит и по незнакомым словам: связывание не зависит от содержания.
-2. Ответ ищется по **всем 500 словам**, а не по трём кандидатам: случайное
-   угадывание даёт 0.2%.
-3. Теоретический потолок косинуса. Связывание не меняет норму, поэтому
-   ``cos(F ⊗ r, S) = 1/√k``, где ``k`` — число слагаемых в суперпозиции: 0.577
-   для одной тройки и 0.408 для двух. Это не ошибка обучения, а свойство
-   суперпозиции; проверяется в отчёте.
-
-Детерминизм
------------
-Ни одного ``random``: тройки перебираются умножением индекса на шаг, взаимно
-простой с числом троек, приманка и отвлекающее слово — арифметика от индексов.
-Один и тот же код на Python и C++ строит одну и ту же таблицу, поэтому проверка
-в C++ не зависит от Python (см. контрольные суммы).
+``F = S*r_subj + V*r_verb + O*r_obj``; answering is ``BIND(F, r_q)``, one bind
+for a single triple or two for a clause+role question. Answers span 500 words.
 """
 
 from __future__ import annotations
@@ -85,43 +21,30 @@ from .lexicon import (
     get_lexicon,
 )
 
-#: Сколько троек в таблице. Умножается на число вопросов (3 или 6).
+#: Triples per table; multiplied by the number of questions per triple (3 or 6).
 DEFAULT_TRIPLES = 5000
 
-#: Общее число различных троек, из которого выбираются строки таблицы.
+#: Distinct triples the table rows are drawn from.
 TOTAL_TRIPLES = N_NOUNS * N_VERBS * N_NOUNS
 
-#: Шаг перебора троек. Взаимно прост с ``TOTAL_TRIPLES = 2^10 · 5^6`` — значит,
-#: перебор не имеет повторов, пока ``t < TOTAL_TRIPLES``.
-#:
-#: Число выбрано не «какое попало»: тройка раскладывается по смешанному
-#: основанию как ``k = O·40000 + V·400 + S``, поэтому шаг по модулю 40000 задаёт
-#: движение по ``(S, V)``, а старшая часть — по ``O``. Шаг ``682803 ≡ 2803
-#: (40000)`` сдвигает ``V`` на 7, а ``S`` на 3 за строку; оба числа взаимно
-#: просты со своими модулями, поэтому даже 5000 строк покрывают **все** 100
-#: глаголов и все 400 существительных. С шагом 1000003 (≡ 3) глагол за строку
-#: почти не менялся бы, и в таблицу попали бы 38 глаголов из 100.
+#: Stride over triples; coprime with ``TOTAL_TRIPLES``, so rows never repeat.
+#: The value matters: it shifts V by 7 and S by 3 per row, both coprime with
+#: their moduli, so 5000 rows still cover all 100 verbs and 400 nouns (stride
+#: 1000003 would hit only 38 verbs).
 TRIPLE_STRIDE = 682_803
 
-#: Второй шаг — для второй клаузы. Сдвигает ``V`` на 13, ``S`` на 7, поэтому
-#: клаузы независимы: у них не совпадают ни субъект, ни глагол.
+#: Second stride for the second clause; shifts V by 13 and S by 7, so the two
+#: clauses never share a subject or a verb.
 TRIPLE_STRIDE_B = 1_165_207
 
-#: Каждое ``HELD_OUT_EVERY``-е слово не участвует в обучении.
+#: Every ``HELD_OUT_EVERY``-th word is excluded from training.
 HELD_OUT_EVERY = 10
 
-#: Имена вопросов в порядке строк внутри тройки.
 ROLE_ORDER: tuple[str, ...] = ("subj", "verb", "obj")
 
 
 def triple(t: int, stride: int = TRIPLE_STRIDE) -> tuple[int, int, int]:
-    """Тройка номер ``t``: индексы слов ``(S, V, O)`` в ``0..N_WORDS-1``.
-
-    Перебор — умножение на шаг, взаимно простой с числом троек: ``t`` пробегает
-    все 16 миллионов троек без повторов, но по «кривой», а не подряд. Кривая
-    нужна, чтобы 5000 строк покрывали весь лексикон: см. пояснение к
-    ``TRIPLE_STRIDE``.
-    """
+    """Triple number ``t`` as word indices ``(S, V, O)``."""
     k = (int(t) * int(stride)) % TOTAL_TRIPLES
     s = k % N_NOUNS
     v = (k // N_NOUNS) % N_VERBS
@@ -130,10 +53,9 @@ def triple(t: int, stride: int = TRIPLE_STRIDE) -> tuple[int, int, int]:
 
 
 def is_seen_word(idx: int) -> bool:
-    """Встречается ли слово в обучении. Каждое 10-е — нет.
+    """Whether a word appears in training (every 10th is held out).
 
-    Существительные и глаголы считаются отдельно, иначе «каждое 10-е» дало бы
-    50 отложенных существительных и 0 глаголов.
+    Nouns and verbs count separately, else no verb would be held out.
     """
     i = int(idx)
     if i < N_NOUNS:
@@ -143,10 +65,9 @@ def is_seen_word(idx: int) -> bool:
 
 @dataclass(frozen=True)
 class WordTask:
-    """Задача: каналы, глубина и параметры генератора таблицы.
+    """Channels, depth and table generator parameters.
 
-    ``rows("full")`` возвращает всю таблицу, ``rows("train")`` — только строки,
-    все слова которых встречались в обучении, ``rows("unseen")`` — остальные.
+    ``rows("train")`` keeps rows whose words were all seen, ``"unseen"`` the rest.
     """
 
     name: str
@@ -157,26 +78,24 @@ class WordTask:
     kind: str = "hash"
     width: int = DEFAULT_WIDTH
 
-    # ------------------------------------------------------------------
     @property
     def n_channels(self) -> int:
         return len(self.channels)
 
     @property
     def n_words(self) -> int:
-        """Сколько слов в лексиконе: столько кандидатов у поиска."""
+        """Lexicon size: the number of candidates a lookup ranks."""
         return N_WORDS
 
     @property
     def n_rows(self) -> int:
-        # Простые строки — 3 вопроса на тройку, составные — 6.
+        # Simple rows ask 3 questions per triple, compound rows 6.
         simple = min(self.n_simple, self.n_triples)
         compound = self.n_triples - simple
         return simple * 3 + compound * 3 * self.n_clauses
 
     @property
     def depth(self) -> int:
-        """Сколько связок нужно, чтобы ответить на самый сложный вопрос."""
         return 2 if self.n_clauses == 2 and self.n_triples > self.n_simple else 1
 
     @property
@@ -185,7 +104,7 @@ class WordTask:
 
     @property
     def query_channels(self) -> tuple[int, ...]:
-        """Каналы, несущие вопрос (в порядке применения)."""
+        """Channels carrying the question, in application order."""
         if self.n_clauses == 1:
             return (1,)
         return (1, 2)
@@ -198,9 +117,8 @@ class WordTask:
     def distractor_channel(self) -> int:
         return 4 if self.n_clauses == 2 else 3
 
-    # ------------------------------------------------------------------
     def rows(self, split: str = "full") -> "WordDataset":
-        """Построить таблицу (кэшируется на экземпляре задачи)."""
+        """Build the table (cached on the task instance)."""
         cache: dict[str, WordDataset] = self.__dict__.get("_cache") or {}
         if "full" not in cache:
             cache["full"] = self._build()
@@ -214,14 +132,11 @@ class WordTask:
             return full.subset(~full.seen)
         raise ValueError(f"неизвестный сплит: {split!r}")
 
-    # ------------------------------------------------------------------
     def _plan(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """План строк: тройки ``[n,2,3]``, роль ``[n]``, клауза ``[n]``, простая ``[n]``.
+        """Row plan: triples ``[n,2,3]``, role ``[n]``, clause ``[n]``, simple ``[n]``.
 
-        Цикл на Python по тройкам (их тысячи) выбран намеренно: он один в один
-        повторяет то, что делает C++ при потоковой генерации, и его видно
-        глазами. Векторизовать здесь нечего — сама генерация занимает десятки
-        миллисекунд, а отладка дублированной формулы дороже.
+        Kept as a Python loop on purpose: it mirrors the C++ streaming generator
+        line for line, and vectorizing saves only milliseconds.
         """
         tri: list[list[list[int]]] = []
         roles: list[int] = []
@@ -241,21 +156,15 @@ class WordTask:
                 a = triple(t, TRIPLE_STRIDE)
                 b = a if self.n_clauses == 1 else triple(t, TRIPLE_STRIDE_B)
                 if b == a:
-                    # Две клаузы совпали (бывает ровно один раз на весь перебор):
-                    # тогда вопрос «в какой клаузе?» теряет смысл. Сдвигаем
-                    # объект второй клаузы — правило детерминированное, его
-                    # повторяет C++.
+                    # Two clauses collided (once in the whole enumeration): shift the
+                    # object of the second clause. Deterministic; C++ repeats it.
                     b = (b[0], b[1], (b[2] + 1) % N_NOUNS)
                 for cl in (0, 1):
                     if self.n_clauses == 1 and cl == 1:
                         continue
                     for r in range(3):
-                        # Обе клаузы всегда лежат в строке: вторая — не мусор, а
-                        # полноценный отвлекающий факт, который граф обязан
-                        # подавить, прежде чем ответить. Раньше здесь стояло
-                        # `list(a) if cl == 0 else list(b)`, и для вопроса по
-                        # второй клаузе первая подменялась ею же — задача
-                        # становилась заметно легче, чем задумано.
+                        # Both clauses are always present: the second is a decoy fact
+                        # the graph must suppress before answering.
                         tri.append([list(a), list(b)])
                         roles.append(r)
                         clauses.append(cl)
@@ -303,7 +212,7 @@ class WordTask:
             x[:, 1, :] = role_vecs[role]
         else:
             cl_vecs = np.stack([lex.role("clause_a"), lex.role("clause_b")], axis=0)
-            # Простая строка: клауза нейтральна, BIND(fact, 1) = fact.
+            # Simple row: the clause is neutral, so BIND(fact, 1) = fact.
             x[:, 1, :] = np.where(
                 simple[:, None], lex.neutral()[None, :], cl_vecs[clause]
             )
@@ -311,7 +220,7 @@ class WordTask:
 
         x[:, self.neutral_channel, :] = lex.neutral()
 
-        # Отвлекающий канал: настоящее слово, но заведомо не ответ.
+        # Distractor channel: a real word that is never the answer.
         dist = np.empty(n, dtype=np.int16)
         for i in range(n):
             d = (int(triples[i, 0, 0]) * 7 + 13 + int(role[i])) % self.n_words
@@ -321,7 +230,7 @@ class WordTask:
             dist[i] = d
         x[:, self.distractor_channel, :] = mat[1 + dist]
 
-        # ---- ответ и признак «все слова знакомы» --------------------------
+        # answer and "all words seen" flag
         answer = triples[np.arange(n), clause, role].astype(np.int16)
         seen = np.ones(n, dtype=bool)
         for cl in range(self.n_clauses):
@@ -336,7 +245,7 @@ class WordTask:
 
 @dataclass
 class WordDataset:
-    """Таблица: ``x [N, K, width]``, ``y [N]`` — индекс слова-ответа."""
+    """Table: ``x [N, K, width]``, ``y [N]`` = answer word index."""
 
     task: WordTask
     x: np.ndarray
@@ -364,14 +273,13 @@ class WordDataset:
         return self.x.reshape(self.n_rows, -1)
 
     def checksums(self) -> tuple[float, float]:
-        """Суммы компонент таблицы и индексов ответов — сверка с C++."""
+        """Component sums of the table and answer indices -- checked against C++."""
         return (
             float(self.x.sum(dtype=np.float64)),
             float(self.y.sum(dtype=np.float64)),
         )
 
     def describe(self, i: int) -> str:
-        """Человекочитаемая строка: тройка, вопрос, ответ."""
         rl = ROLE_ORDER[int(self.role[i])]
         ask = {"subj": "кто", "verb": "что делает", "obj": "что"}[rl]
         lex = self.task.lexicon
@@ -401,7 +309,7 @@ class WordDataset:
         )
 
 
-#: Задачи этапа 6. Имена совпадают с C++ (см. ``buildWordRows``).
+#: Stage 6 tasks; names match C++ (``buildWordRows``).
 WORD_TASKS: dict[str, WordTask] = {
     "svo1": WordTask(
         name="svo1",
@@ -438,11 +346,9 @@ def get_word_task(name: str) -> WordTask:
 
 
 def readout_word(query_channel: np.ndarray, lexicon: Lexicon) -> np.ndarray:
-    """Косинусы вектора со всеми словами лексикона: ``[N, n_words]``.
+    """Cosine of the query with every lexicon word: ``[N, n_words]``.
 
-    В отличие от этапа 5, выход — не число из ``[0, 1]``, а **вектор**, который
-    сравнивается со всем лексиконом. Скалярного сходства тут недостаточно:
-    ответ — одно из 500 слов, а не «да/нет».
+    The answer is one of 500 words, so the output is a vector, not a scalar.
     """
     q = np.asarray(query_channel, dtype=np.float32)
     words = lexicon.words().astype(np.float32)

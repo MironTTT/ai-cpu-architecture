@@ -8,14 +8,11 @@ from typing import Optional, List
 
 from llama_cpp import Llama
 
-# ---------- Пути ----------
-# Скрипт лежит в src/python/, поэтому корень проекта — на два уровня выше (../../).
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = PROJECT_ROOT / "models" / "qwen2.5-3b-instruct-q4_k_m.gguf"
 RESULTS_DIR = PROJECT_ROOT / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-# ---------- Настройки ----------
 N_TASKS = 30
 COMPLETION_BUDGET = 1200
 N_BRANCHES = 3
@@ -31,7 +28,6 @@ llm = Llama(model_path=str(MODEL_PATH), n_ctx=4096, n_threads=N_THREADS, verbose
 print("Модель загружена.\n")
 
 
-# ---------- Узел дерева ----------
 @dataclass
 class Node:
     text: str
@@ -51,7 +47,6 @@ class Node:
         return exploit + explore
 
 
-# ---------- Утилиты ----------
 def extract_answer(text: str) -> Optional[str]:
     m = re.search(r"[Оо]твет[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
     if not m:
@@ -65,7 +60,7 @@ def last_line(text: str) -> str:
 
 
 def arithmetic_bonus(text: str) -> Optional[float]:
-    """Ищет 'a op b = c' и проверяет. Возвращает долю верных (0..1) или None."""
+    """Correct fraction of 'a op b = c' claims, or None if absent."""
     pattern = r"(\d+(?:[.,]\d+)?)\s*([+\-*/])\s*(\d+(?:[.,]\d+)?)\s*=\s*(\d+(?:[.,]\d+)?)"
     matches = re.findall(pattern, text)
     if not matches:
@@ -98,7 +93,6 @@ def build_step_prompt(problem: str, partial: str) -> str:
     )
 
 
-# ---------- Генерация и оценка ----------
 def generate_step(prompt: str):
     out = llm.create_chat_completion(
         messages=[{"role": "user", "content": prompt}],
@@ -130,7 +124,6 @@ def self_evaluate(problem: str, step_text: str):
     return score, usage["completion_tokens"], usage["total_tokens"]
 
 
-# ---------- MCTS ----------
 def backprop(node: Node, value: float):
     while node is not None:
         node.visits += 1
@@ -158,13 +151,13 @@ def mcts_solve(problem: str):
     while completion_used < COMPLETION_BUDGET and iterations < MAX_ITERATIONS:
         iterations += 1
 
-        # ---- SELECT ----
+        # SELECT
         node = root
         while node.children and not node.is_terminal:
             node = max(node.children, key=lambda c: c.ucb())
 
         if node.is_terminal:
-            break   # нашли терминальный на лучшем пути
+            break   # terminal on the best path
 
         if node.depth >= MAX_DEPTH:
             node.is_terminal = True
@@ -173,7 +166,7 @@ def mcts_solve(problem: str):
             backprop(node, score)
             continue
 
-        # ---- EXPAND ----
+        # EXPAND
         prompt = build_step_prompt(problem, node.text)
         new_children = []
         for _ in range(N_BRANCHES):
@@ -200,7 +193,7 @@ def mcts_solve(problem: str):
         if not new_children:
             break
 
-        # ---- EVAL ----
+        # EVAL
         for child in new_children:
             if completion_used >= COMPLETION_BUDGET:
                 break
@@ -218,7 +211,7 @@ def mcts_solve(problem: str):
                 score = eval_score
 
             if child.is_terminal and child.answer:
-                score = max(score, 0.85)   # бонус за наличие ответа
+                score = max(score, 0.85)   # answer present
 
             backprop(child, score)
 
@@ -226,14 +219,12 @@ def mcts_solve(problem: str):
     return best.text, best.answer, completion_used, total_used, iterations
 
 
-# ---------- Основной прогон ----------
 def main():
     from datasets import load_dataset
 
     print(f"Загружаю GSM8K, первые {N_TASKS} задач...")
     ds = load_dataset("openai/gsm8k", "main", split="test").select(range(N_TASKS))
 
-    # Загружаем baseline для сравнения
     try:
         with open(RESULTS_DIR / "baseline_results.json", "r", encoding="utf-8") as f:
             baseline_data = json.load(f)
@@ -278,7 +269,6 @@ def main():
             f"comp={comp_used} iter={iters} acc={correct/i:.3f} elapsed={time.time()-t0:.0f}s"
         )
 
-    # ---- Итоги ----
     accuracy = correct / len(ds)
     avg_comp = total_completion / len(ds)
     avg_total = total_tokens_all / len(ds)
@@ -291,7 +281,6 @@ def main():
     print(f"Ср. total-токенов:         {avg_total:.0f} / задача")
     print(f"Время:                     {time.time() - t0:.0f} сек")
 
-    # Сравнение с baseline на тех же задачах
     if baseline_by_i:
         n = min(len(ds), max(baseline_by_i.keys()))
         base_correct = sum(1 for i in range(1, n + 1) if baseline_by_i.get(i, {}).get("correct", False))

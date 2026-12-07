@@ -1,13 +1,7 @@
-"""CLI: обучение концепт-графа и экспорт для C++-движка.
+"""CLI: train a concept graph and export it for the C++ engine.
 
-Примеры
--------
-::
-
-    python -m diffgraph.concept_cli --task logic1
-    python -m diffgraph.concept_cli --all --json
-    python -m diffgraph.concept_cli --task logic2 --no-curriculum   # абляция
-    python -m diffgraph.concept_cli --demo                          # Сократ
+Usage: ``--task logic1``, ``--all --json``, ``--task logic2 --no-curriculum``
+(ablation), ``--demo`` (Socrates example).
 """
 
 from __future__ import annotations
@@ -29,8 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 RESULTS_DIR = PROJECT_ROOT / "results"
 GRAPHS_DIR = RESULTS_DIR / "graphs"
 
-#: Сколько узлов давать по умолчанию. Логика решается компактно: одна связка
-#: на шаг вывода плюс запас на приманки.
+#: Default node budget: one bind per inference step plus slack for decoys.
 DEFAULT_NODES = {"logic1": 6, "logic2": 8}
 
 
@@ -77,7 +70,7 @@ def make_task(name: str, width: int | None) -> ConceptTask:
 
 
 def print_table(result, max_rows: int = 8) -> None:
-    """Напечатать образец строк: посылка, правило, запрос, ожидание, ответ."""
+    """Print sample rows: fact, rule, query, expected, predicted."""
     ds = result.task.rows("full")
     pred = result.graph.confidence(ds.x)
     idx = np.concatenate((
@@ -148,11 +141,9 @@ def report(task: ConceptTask, result, out_dir: Path) -> dict:
     return summary
 
 
-# ---------------------------------------------------------------------------
-#  Демо: тот самый Сократ
-# ---------------------------------------------------------------------------
-#: Небольшой словарь. Индексы — это индексы строк Адамара; смысл нужен только
-#: человеку, граф видит векторы. ``0`` — нейтральный концепт.
+# Demo: the Socrates example
+#: Human-readable glossary for the demo only: keys are Hadamard row indices
+#: (0 = neutral). The graph itself only ever sees vectors.
 LEXICON: dict[int, str] = {
     0: "·",
     1: "человек",
@@ -221,17 +212,17 @@ def run_demo(out_dir: Path) -> int:
         notes.append(label)
         wants.append(positive)
 
-    # 1. Modus Ponens: все люди смертны; Сократ — человек.
+    # 1. Modus Ponens: all men are mortal; Socrates is a man.
     add("MP", _channels_one(t1, cb, 1, (1, 2), 2, 1.0, 1.0),
         "Сократ смертен (1.00)", True)
-    # 2. тот же вывод, но уверенности неполные
+    # 2. Same inference with partial confidences.
     add("MP 0.9×0.9", _channels_one(t1, cb, 1, (1, 2), 2, 0.9, 0.9),
         "Сократ смертен (0.81)", True)
-    # 3. Modus Tollens: Сократ не смертен -> Сократ не человек
+    # 3. Modus Tollens: Socrates is not mortal -> he is not a man.
     add("MT", _channels_one(t1, cb, 2, (1, 2), 1, 0.8, 1.0,
                             neg_fact=True, neg_query=True),
         "Сократ не человек (0.80)", True)
-    # 4. отрицательный: из «человек» не следует «грек»
+    # 4. Negative: "man" does not imply "Greek".
     add("не следует", _channels_one(t1, cb, 1, (1, 2), 3, 1.0, 1.0),
         "Сократ грек (0.00)", False)
 
@@ -251,7 +242,7 @@ def run_demo(out_dir: Path) -> int:
         print("\n" + "=" * 70)
         print("  ДЕМО: цепочка из двух правил (logic2)")
         print("=" * 70)
-        # Все греки люди; все люди смертны; Сократ — грек.
+        # All Greeks are men; all men are mortal; Socrates is a Greek.
         chain = _channels_two(t2, cb, 3, (3, 1), (1, 2), 2, 0.9, 0.9, 0.9)
         got = g2.confidence(chain[None])[0]
         print(f"  грек -> человек -> смертный: уверенность {got:5.3f}  "

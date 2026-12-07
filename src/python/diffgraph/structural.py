@@ -1,16 +1,7 @@
-"""Структурные графы: собраны руками, а не найдены обучением.
+"""Structural graphs: hand-built, not learned.
 
-Зачем это здесь
----------------
-Дифференцируемое обучение ищет *топологию*, но не обязано быть единственным
-способом её получить. На `add8` чистый градиент не сходится (см.
-`docs/differentiable_graph.md`), а дискретная добивка перебором соседства на
-65 536 строках не влезает в разумное время. Поэтому для проверки C++-движка
-на настоящем масштабе структура собирается явно — ровно так же, как граф
-умножения на первом этапе проекта.
-
-Это не подмена эксперимента: обучение честно прогоняется и его результат
-честно записан. Здесь только то, что должно попасть в C++ как эталон.
+Reference topologies for C++ validation at full scale, where pure gradient
+descent does not converge on ``add8``.
 """
 
 from __future__ import annotations
@@ -21,21 +12,12 @@ from .export import HardGraph
 
 
 def ripple_adder(n_bits: int = 8) -> HardGraph:
-    """Каскадный сумматор (ripple-carry) на ``n_bits`` полных сумматоров.
+    """Ripple-carry adder over ``n_bits`` full adders.
 
-    Входы: ``0 .. n_bits-1`` — биты ``a``, ``n_bits .. 2*n_bits-1`` — биты ``b``,
-    младшие разряды первыми (так же, как их подаёт таблица задачи).
-
-    Выходы: ``n_bits + 1`` бит суммы, младший первым.
-
-    Младший разряд — полусумматор (перенос на входе равен нулю), остальные —
-    полные сумматоры::
-
-        t     = a ^ b
-        s     = t ^ carry
-        carry = (a & b) | (t & carry)
-
-    Узлов: ``2 + 5*(n_bits-1)``, все бинарные, поэтому рёбер вдвое больше.
+    Inputs: ``0..n_bits-1`` bits of ``a``, ``n_bits..2*n_bits-1`` bits of ``b``,
+    LSB first (same order as the task table feeds them); outputs ``n_bits+1``
+    sum bits, LSB first. LSB stage is a half adder (carry-in 0), later stages do
+    t=a^b, s=t^carry, carry=(a&b)|(t&carry). All 2+5*(n_bits-1) nodes are binary.
     """
     if n_bits < 1:
         raise ValueError("n_bits должен быть >= 1")
@@ -48,10 +30,10 @@ def ripple_adder(n_bits: int = 8) -> HardGraph:
     def emit(op: str, a: int, b: int) -> int:
         ops.append(op)
         src.append((a, b))
-        thr.append(0.5)   # у жёстких узлов порог не используется
+        thr.append(0.5)   # unused by hard nodes
         return n_inputs + len(ops) - 1
 
-    # младший бит: полусумматор
+    # LSB stage: half adder
     s0 = emit("XOR", 0, n_bits)
     carry = emit("AND", 0, n_bits)
     outputs = [s0]
@@ -62,9 +44,9 @@ def ripple_adder(n_bits: int = 8) -> HardGraph:
         outputs.append(emit("XOR", t, carry))  # s = a ^ b ^ carry
         c_ab = emit("AND", a, b)              # a & b
         c_tc = emit("AND", t, carry)          # (a ^ b) & carry
-        carry = emit("OR", c_ab, c_tc)        # перенос в следующий разряд
+        carry = emit("OR", c_ab, c_tc)        # carry into next bit
 
-    outputs.append(carry)   # старший бит суммы
+    outputs.append(carry)   # MSB of the sum
 
     return HardGraph(
         task=f"add{n_bits}",
@@ -78,7 +60,7 @@ def ripple_adder(n_bits: int = 8) -> HardGraph:
     )
 
 
-#: Имя задачи -> как собрать её структурный граф.
+#: Task name -> builder of its structural graph.
 STRUCTURAL: dict[str, Callable[[], HardGraph]] = {
     "add8": ripple_adder,
 }

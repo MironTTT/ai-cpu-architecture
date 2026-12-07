@@ -1,23 +1,7 @@
-"""CLI: обучение графа на 500 реальных словах и экспорт для C++-движка.
+"""CLI: train the word graph on 500 words and export it for the C++ engine.
 
-Примеры
--------
-::
-
-    python -m diffgraph.word_cli --task svo1
-    python -m diffgraph.word_cli --all --json
-    python -m diffgraph.word_cli --task svo2 --kind hadamard   # точный Адамар
-    python -m diffgraph.word_cli --task svo12 --loss cos       # абляция потери
-    python -m diffgraph.word_cli --task svo1 --demo            # примеры фраз
-
-Что печатается
---------------
-1. Свойства кодбука: насколько векторы ортогональны на 512 измерениях.
-2. Таблица: сколько строк, какая доля оставлена на незнакомые слова, сверка.
-3. Структура, найденная градиентом, — глазами.
-4. Точность: общая, по знакомым и незнакомым словам, по ролям, отрывы.
-5. Теоретический потолок косинуса ``1/√k`` — чтобы видеть, что 0.577 не ошибка.
-6. JSON: граф для C++ и сводка ``results/word_space.json``.
+Prints codebook orthogonality, table checksums, the learned structure, accuracy
+(overall / by role / seen vs unseen) and the theoretical cosine ceiling 1/sqrt(k).
 """
 
 from __future__ import annotations
@@ -40,8 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 RESULTS_DIR = PROJECT_ROOT / "results"
 GRAPHS_DIR = RESULTS_DIR / "graphs"
 
-#: Сколько узлов давать по умолчанию. Одна связка на вопрос — этого мало:
-#: графу нужен запас, чтобы «положить» промежуточный узел и выбрать его.
+#: Default node budget: a bind per question plus room for intermediates.
 DEFAULT_NODES = {"svo1": 3, "svo2": 6, "svo12": 6}
 
 
@@ -77,9 +60,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-# ---------------------------------------------------------------------------
-#  Печать
-# ---------------------------------------------------------------------------
+# Printing
 def print_lexicon(kind: str, width: int) -> dict:
     lex = get_lexicon(kind, width)
     st = lex.gram_stats()
@@ -164,10 +145,10 @@ def print_result(res, analysis: dict) -> None:
 
 
 def print_demo(res, ds, rows: int = 8) -> None:
-    """Показать несколько фраз: что спросили и что ответил граф."""
+    """Show sample phrases: question and graph answer."""
     g = res.graph
     n = ds.n_rows
-    # Возьмём и простые, и составные, и незнакомые слова — если они есть.
+    # Mix simple, compound and unseen-word rows when present.
     picks: list[int] = []
     for mask in (ds.simple & ds.seen, ~ds.simple & ds.seen, ~ds.seen):
         idx = np.nonzero(mask)[0]
@@ -221,8 +202,7 @@ def run_task(task: WordTask, cfg: WordTrainConfig, out_dir: Path | None,
             "held_out_every": 10,
             "sum_x": round(ds.checksums()[0], 4),
             "sum_y": round(ds.checksums()[1], 4),
-            # Имена слов — не для проверки, а чтобы C++ мог напечатать фразу
-            # «dog eat meat» вместо индексов. На исполнение они не влияют.
+            # Word names are for readable C++ output only; execution never uses them.
             "words": list(WORDS),
         }
         graph.meta = {

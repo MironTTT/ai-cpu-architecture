@@ -1,24 +1,15 @@
-"""CLI этапа 7: семантическое концепт-пространство — обучение и экспорт в C++.
+"""Stage 7 CLI: build the semantic codebook, train graphs, export to C++.
 
-Примеры
--------
-::
+Examples::
 
-    python -m diffgraph.sem_cli build                     # собрать кодбук и показать соседей
-    python -m diffgraph.sem_cli neighbours --word dog      # кто рядом с «собакой»
-    python -m diffgraph.sem_cli train --task facts1        # один факт, три вопроса
-    python -m diffgraph.sem_cli train --all --json         # все четыре задачи + сводка
-    python -m diffgraph.sem_cli train --all --ablate       # контрольный опыт
+    python -m diffgraph.sem_cli build                    # codebook + neighbours
+    python -m diffgraph.sem_cli neighbours --word dog
+    python -m diffgraph.sem_cli train --task facts1      # one fact, three questions
+    python -m diffgraph.sem_cli train --all --ablate     # control run
     python -m diffgraph.sem_cli demo --graph results/graphs/analogy.json
 
-Что важно понять из вывода
---------------------------
-* Точность **100%** на ``facts1``/``facts2``/``chain`` — это про алгебру: ответ
-  восстанавливается развязыванием, и он остаётся 100% даже на случайных
-  векторах. Значит, сам по себе этот результат о смысле ничего не говорит.
-* Точность на ``analogy`` — это про смысл: она падает до нуля, если те же
-  векторы приписать другим словам (``--ablate shuf``) или взять случайные
-  (``--ablate rand``). Вот это и есть проверка «граф опирается на семантику».
+100% on facts1/facts2/chain is algebra (unbinding), not meaning: it holds on
+random vectors too. Only analogy needs semantics and collapses under --ablate.
 """
 
 from __future__ import annotations
@@ -31,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .csexport import CONCEPT_OPS  # noqa: F401  (документирует базис)
+from .csexport import CONCEPT_OPS  # noqa: F401  (documents the operator basis)
 from .semantic import (
     DEFAULT_DIM,
     DEFAULT_VOCAB,
@@ -47,15 +38,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 RESULTS_DIR = PROJECT_ROOT / "results"
 GRAPHS_DIR = RESULTS_DIR / "graphs"
 
-#: Конфигурация под каждую задачу.
+#: Per-task training config.
 #:
-#: ``tau_start=3.0`` и ``hard_start=0.6`` — отличие от этапа 6. Причина
-#: измеренная: на ``analogy`` и ``chain`` поиск структуры с параметрами этапа 6
-#: (``tau_start=2.0``, ``hard_start=0.35``) застревал на неполном решении
-#: (57% вместо 91%), потому что температура падала раньше, чем граф успевал
-#: попробовать второй узел. Более долгая «мягкая» фаза стоит нескольких секунд
-#: и снимает проблему. Параметры этапа 6 при этом не меняются — там они
-#: подобраны под 45 000 строк.
+#: ``tau_start=3.0``/``hard_start=0.6`` differ from stage 6 (2.0/0.35): with the
+#: stage 6 values structure search stalled at 57% instead of 91%, because
+#: temperature dropped before a second node could be tried.
 CFG: dict[str, dict] = {
     "facts1": dict(n_nodes=3, steps=600, restarts=3, ops="soft", stop_nodes=2),
     "facts2": dict(n_nodes=5, steps=800, restarts=3, ops="soft", stop_nodes=4),
@@ -105,9 +92,6 @@ def kind_of(args: argparse.Namespace, variant: str = "none") -> str:
     return base if variant == "none" else f"{base}-{variant}"
 
 
-# ---------------------------------------------------------------------------
-#  build
-# ---------------------------------------------------------------------------
 def print_space(space) -> dict:
     print(f"  Кодбук: {space.kind}, ширина {space.width}")
     print(f"    слов: {space.n_words}  (первые 500 — слова этапа 6, их индексы "
@@ -159,9 +143,6 @@ def cmd_build(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------------
-#  neighbours
-# ---------------------------------------------------------------------------
 def cmd_neighbours(args) -> int:
     space = get_semantic_space(kind_of(args), args.width)
     for w in [x.strip() for x in args.word.split(",") if x.strip()]:
@@ -174,9 +155,6 @@ def cmd_neighbours(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------------
-#  train
-# ---------------------------------------------------------------------------
 def print_task_header(task, ds) -> None:
     sx, sy = ds.checksums()
     n_clause = task.n_clauses
@@ -232,7 +210,7 @@ def print_demo(task, ds, graph, rows: int = 8) -> None:
 
 def export_graph(task, ds, res, cfg: WordTrainConfig, analysis: dict,
                  kind: str) -> Path:
-    """Записать граф так, чтобы C++ мог его исполнить, не зная про Python."""
+    """Write the graph so C++ can execute it without knowing about Python."""
     space = task.lexicon
     vec_path, meta_path = space.save(space_path(kind, task.width))
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -358,7 +336,7 @@ def cmd_train(args) -> int:
     for name in names:
         results[name] = run_task(args, name, kind, out_dir)
 
-    # Контрольный опыт: то же обучение, но векторы «испорчены».
+    # Control run: same training, corrupted vectors.
     ablations: dict[str, dict] = {}
     if args.ablate:
         variants = ["shuf", "rand"] if args.ablate == "both" else [args.ablate]
@@ -402,10 +380,8 @@ def cmd_train(args) -> int:
                     rows.append((var, r, base - r["accuracy"]))
             if not rows:
                 continue
-            # Вывод «опирался на смысл» печатается только если точность роняют
-            # ОБА варианта. Иначе это не семантика, а несошедшееся обучение: у
-            # chain перестановка векторов роняет 100% -> 3.68% при cos 0.06, то
-            # есть граф вообще не нашёл структуру, а не «потерял смысл».
+            # The verdict needs both variants to hurt: a single collapse means
+            # the fit failed (chain under shuf: 100% -> 3.68% at cos 0.06).
             if all(abs(drop) > 0.02 for _, _, drop in rows):
                 drops = ", ".join(f"{var} −{drop * 100:.1f} п.п." for var, _, drop in rows)
                 print(f"    {name}: {drops} — значит, граф опирался на смысл")
@@ -427,11 +403,8 @@ def cmd_train(args) -> int:
     if args.json and not args.no_write:
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
         path = RESULTS_DIR / "semantic_space.json"
-        # Сводка накопительная: если в этот раз обучена только часть задач или
-        # абляции не гонялись, старые результаты сохраняются. Иначе один запуск
-        # `train --task facts1 --json` молча стёр бы три других графа и главное
-        # число этапа — 0% на случайных векторах, — а в документации осталась
-        # бы ссылка на пустоту. Числа из другого кодбука не подмешиваются.
+        # Cumulative: a single-task run must not erase the other graphs or the
+        # headline number; foreign codebooks are never merged in.
         old: dict = {}
         if path.exists():
             try:
@@ -443,8 +416,8 @@ def cmd_train(args) -> int:
         merged = dict(old.get("tasks") or {})
         merged.update(results)
         results = {name: merged[name] for name in TASKS if name in merged}
-        # Абляции сливаем по ключу «вариант/задача»: прогон одной задачи не
-        # должен стирать контрольный опыт по остальным.
+        # Ablations merge by "variant/task" so a single-task run keeps the
+        # control run of the others.
         merged_abl = dict(old.get("ablations") or {})
         merged_abl.update(ablations)
         ablations = merged_abl
@@ -470,15 +443,11 @@ def cmd_train(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------------
-#  demo
-# ---------------------------------------------------------------------------
 def cmd_demo(args) -> int:
     from .wsexport import HardWordGraph
     from .semtask import task_from_dataset
 
-    # --graph главнее --task: он позволяет показать любой файл, в том числе
-    # чужой. --task — это короткая форма для «покажи аналогии».
+    # --graph wins over --task: it can show any file, including a foreign one.
     if args.graph:
         path = Path(args.graph)
     elif args.task:

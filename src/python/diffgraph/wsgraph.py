@@ -1,36 +1,7 @@
-"""Дифференцируемый граф на словах: те же узлы, но считывание другое.
+"""Differentiable word graph: same nodes, but with vector readout and loss.
 
-Что изменилось по сравнению с концепт-графом
---------------------------------------------
-1. **Ширина.** 512 вместо 16: вектор слова — это 512 компонент ``±1``.
-2. **Считывание.** На этапе 5 ответ был числом из ``[0, 1]`` (уверенность в
-   выводимости), и выход сравнивался с каналом запроса одним скалярным
-   произведением. Здесь ответ — **слово из 500**, поэтому выходной вектор
-   сравнивается по косинусу со всем лексиконом и берётся ближайшее:
-
-       ``word = argmax_w  cos(out, W_w)``.
-
-   Скалярного порога тут быть не может: «похоже на 0.87» ничего не значит,
-   когда кандидатов пятьсот.
-3. **Потеря.** ``1 - cos(out, W_ответ)`` вместо ``MAE`` по уверенности. Это то
-   же самое считывание, только применённое к правильному слову: градиент
-   тянет выход к нужному направлению и отталкивает от остальных (через
-   нормировку).
-
-Что осталось тем же
--------------------
-Примитивы (``BIND/BLEND/NEG/GATE/COPY``), поэлементность, отсутствие матриц,
-Gumbel-Softmax по логитам структуры, straight-through для ``GATE``. Узлы и
-связи выбираются градиентом, а не пишутся руками — иначе весь смысл этапа
-пропадает.
-
-Почему выход не зажимается в ``[-1, 1]``
-----------------------------------------
-На этапе 5 вектор концепта лежал на сфере радиуса 1, и выход обрезался. Здесь
-суперпозиция ``F = S⊗r_S + V⊗r_V + O⊗r_O`` — это **сумма** трёх векторов, её
-компоненты доходят до ±3, а у двух клауз до ±6. Это нормальное свойство
-VSA-связывания: масштаб не важен, важно направление. Поэтому ``range_penalty``
-выключен, а косинус нормирует сам.
+The output vector is ranked against the whole lexicon by cosine
+(``argmax_w cos(out, W_w)``); training minimizes CE over that ranking.
 """
 
 from __future__ import annotations
@@ -47,19 +18,14 @@ from .csexport import CONCEPT_OPS, OP_SETS
 
 @dataclass
 class WordShape(GraphShape):
-    """Размеры задачи на словах.
-
-    ``query_channel`` унаследован от концепт-графа и здесь не используется:
-    вопрос задаётся сразу несколькими каналами (клауза + роль), поэтому
-    считывание знает о них из описания задачи, а не из одного индекса.
-    """
+    """Word-task shape; the inherited ``query_channel`` is unused here."""
 
     query_channel: int = 0
     n_outputs: int = 1
 
 
 class WordGraph(ConceptGraph):
-    """Граф на словах: выход — вектор, а не уверенность."""
+    """Word graph: the output is a vector, not a confidence."""
 
     def forward(
         self,
@@ -69,16 +35,15 @@ class WordGraph(ConceptGraph):
         noise: bool = True,
         soft_out: bool = True,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        """``x [B, K, width]`` -> ``out [B, width]`` и диагностика."""
+        """``x [B, K, width]`` -> ``out [B, width]`` plus diagnostics."""
         vals = self.slot_values(x, tau, hard, noise)
         out_w = one_hot(self.out_logits, tau, False if soft_out else hard, noise)
         out_ch = torch.einsum("os,bsd->bod", out_w, vals)
         out = out_ch[:, 0, :]
         return out, {"values": vals, "out": out_ch}
 
-    # ------------------------------------------------------------------
     def structure_text(self) -> str:
-        """Мягкая структура: ``out`` — узел, а не «сходство с каналом»."""
+        """Soft structure; ``out`` names a node rather than a channel."""
         src = self.src_logits.masked_fill(~self.src_mask.unsqueeze(1), -1e9).argmax(-1)
         ops = self.op_logits.argmax(-1)
         out = self.out_logits.argmax(-1)
@@ -107,7 +72,7 @@ class WordGraph(ConceptGraph):
         dataset: dict[str, Any] | None = None,
         meta: dict[str, Any] | None = None,
     ):
-        """Затвердеть: argmax по логитам, пороги — в числа."""
+        """Freeze: argmax over logits, thresholds as plain floats."""
         from .wsexport import HardWordGraph
 
         src = self.src_logits.masked_fill(~self.src_mask.unsqueeze(1), -1e9).argmax(-1)
@@ -131,11 +96,10 @@ class WordGraph(ConceptGraph):
 
 
 def cosine(out: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-    """Косинус между выходом и вектором слова-ответа: ``[B]``.
+    """Cosine between the output and the answer vector: ``[B]``.
 
-    Норма считается как ``sqrt(Σx² + ε)``, а не ``x.norm()``: производная
-    ``norm`` в нуле бесконечна, а выход графа в начале обучения вполне может
-    оказаться нулевым (``BLEND`` противоположных векторов).
+    The norm is ``sqrt(sum(x^2) + eps)``, not ``x.norm()``: the norm derivative
+    is infinite at zero and the graph output may be zero early in training.
     """
     num = (out * target).sum(dim=-1)
     den = torch.sqrt((out * out).sum(dim=-1) + 1e-6) * torch.sqrt(
@@ -145,17 +109,16 @@ def cosine(out: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
 
 
 def word_accuracy(out: np.ndarray, lexicon_words: np.ndarray, y: np.ndarray) -> float:
-    """Точность поиска по косинусу: ``argmax`` по всем словам лексикона."""
+    """Retrieval accuracy: ``argmax`` cosine over the whole lexicon."""
     cos = retrieve(out, lexicon_words)
     return float((cos.argmax(axis=1) == y).mean())
 
 
 def retrieve(out: np.ndarray, lexicon_words: np.ndarray) -> np.ndarray:
-    """Косинус выхода со всеми словами: ``[N, n_words]``.
+    """Cosine of the output with all words: ``[N, n_words]``.
 
-    Одна и та же формула в Python и в C++: нормировать выход, нормировать
-    слова, перемножить. Нормировка нужна потому, что ``|out|`` зависит от числа
-    слагаемых в суперпозиции (3 у одной тройки, 6 у двух).
+    Same formula in Python and C++; normalizing matters because ``|out|`` grows
+    with the number of superposition terms (3 per triple, 6 for two clauses).
     """
     o = np.asarray(out, dtype=np.float32)
     w = np.asarray(lexicon_words, dtype=np.float32)

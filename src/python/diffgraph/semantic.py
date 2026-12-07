@@ -1,49 +1,7 @@
-"""Семантическое концепт-пространство: GloVe -> VSA (этап 7).
+"""Stage 7: GloVe embeddings projected into a VSA-compatible codebook.
 
-Задача этапа
-------------
-На этапе 6 кодбук был случайным: слово — это ``±1``-вектор, у которого «собака»
-и «волк» не более похожи, чем «собака» и «стол». Алгебра работала, но смысла в
-ней не было. Здесь векторы берутся из настоящих эмбеддингов (GloVe), то есть
-соседство слов определяется корпусом, а не генератором случайных чисел.
-
-Из чего состоит переход
------------------------
-1. **Загрузка.** ``glove-wiki-gigaword-{50,100,300}`` — те же файлы, что отдаёт
-   ``gensim.downloader.load("glove-wiki-gigaword-100")`` (это и есть
-   word2vec-текст из релиза gensim-data). Скачиваются один раз в ``data/glove``,
-   разбираются в ``.npy`` и кэшируются.
-2. **Словарь.** 2000 слов: сначала 500 слов этапа 6 (их индексы обязаны
-   совпасть, иначе перестанут работать таблицы и C++), затем курируемый
-   семантический набор (родство, столицы, животные, еда, жилища, профессии,
-   материалы), затем — частотное заполнение из GloVe с фильтром морфологии.
-3. **Проекция под VSA.** 300 (или 100) компонент GloVe — это не VSA-вектор:
-   компоненты коррелируют, а ширина мала. Поэтому:
-
-   * центрируем (убираем общий для всех слов сдвиг — он не несёт смысла);
-   * выбрасываем несколько главных компонент (они кодируют частоту и «часть
-     речи», а не смысл; на аналогиях это даёт заметный прирост);
-   * проецируем матрицей Адамара-стиля ``±1/√width`` — это projection
-     Джонсона-Линденштраусса: попарные расстояния сохраняются с точностью
-     ``O(1/√width)``, а сами векторы становятся «как случайные» (некоррелированные
-     компоненты) и полноразмерными;
-   * нормируем на единицу.
-
-   Получается кодбук, у которого **и** геометрия настоящая (косинус близок к
-   косинусу GloVe), **и** формат VSA-совместимый.
-
-4. **Квантование (по желанию).** ``bipolar`` — знак каждой компоненты. Это
-   возвращает точную ±1-алгебру (``BIND`` становится инволюцией: ``(a⊙b)⊙b = a``
-   ровно), но теряет часть геометрии. Что именно теряется — измеряется
-   (``retention``) и записывается в отчёт, а не замалчивается.
-
-Почему ширина 512, а не 300
----------------------------
-Ширина VSA-вектора — это не размерность эмбеддинга. Проекция Джонсона-
-Линденштраусса переводит 300 компонент в 512: потерь геометрии почти нет
-(``corr(cos) ≈ 0.976`` при 100d и 512), зато появляется место для ролей и
-суперпозиции, а ``1/√512`` — тот же масштаб шума, что и на этапе 6. Поэтому
-сравнение этапов 6 и 7 идёт «при прочих равных»: те же 512 компонент.
+Rows are centered GloVe vectors times a fixed ``+/-1/sqrt(width)`` JL matrix,
+then L2-normalised; width (512) is independent of the embedding dim (100/300).
 """
 
 from __future__ import annotations
@@ -61,86 +19,51 @@ import numpy as np
 
 from .lexicon import WORDS, hashed_sign
 
-# ---------------------------------------------------------------------------
-#  Где лежат данные
-# ---------------------------------------------------------------------------
-#: Корень проекта: считается от файла, а не от текущего каталога, иначе
-#: ``python -m diffgraph.sem_cli`` из другого каталога писал бы кодбук рядом
-#: с собой, а C++ его бы не нашёл.
+#: Derived from this file, not cwd: C++ looks here.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-#: Каталог с исходными файлами GloVe (в git не попадает: 66–376 МБ).
+#: Raw GloVe dumps (not in git: 66-376 MB).
 DATA_DIR = PROJECT_ROOT / "data" / "glove"
 
-#: Каталог с готовыми кодбуками (это уже артефакт: его читает C++).
+#: Built codebooks: artifacts read by C++.
 SPACE_DIR = PROJECT_ROOT / "results" / "semantic"
 
-#: Те же файлы, которые скачивает ``gensim.downloader``: релиз gensim-data.
+#: Same files gensim.downloader fetches.
 GLOVE_URLS: dict[int, str] = {
     d: ("https://github.com/RaRe-Technologies/gensim-data/releases/download/"
         f"glove-wiki-gigaword-{d}/glove-wiki-gigaword-{d}.gz")
     for d in (50, 100, 300)
 }
 
-#: Размерность эмбеддинга по умолчанию. 300 — лучшее качество аналогий;
-#: 100 быстрее и на 200 МБ легче, разница в отчёте показана.
+#: 300 = best analogies; 100 = faster, 200 MB lighter.
 DEFAULT_DIM = 100
 
-#: Сколько слов в семантическом лексиконе.
 DEFAULT_VOCAB = 2000
 
-#: Сколько главных компонент выбрасывать.
-#:
-#: Оставлено нулём по измерению, а не по традиции. Вычитание первых компонент
-#: (частота, часть речи) — стандартный трюк word2vec, и он действительно
-#: применялся в первой версии (drop_pcs=3). Замер на всех четырёх задачах:
-#: ``drop 0`` -> corr 0.957, NN@1 80.5%, аналогии 88.9%;
-#: ``drop 3`` -> corr 0.716, NN@1 70.8%, аналогии 90.7%.
-#: То есть выигрыш в аналогиях — один тупл из 54 (шум), а геометрия GloVe
-#: теряется по-настоящему. Проще и честнее не вычитать ничего; параметр
-#: оставлен для абляции (``--drop-pcs``).
+#: Measured: drop 0 -> corr .957, NN@1 80.5%, analogies 88.9%; drop 3 -> corr
+#: .716, NN@1 70.8%, analogies 90.7%. The analogy gain is one tuple of 54, so
+#: nothing is dropped by default; the knob stays for ``--drop-pcs`` ablations.
 DEFAULT_DROP_PCS = 0
 
-#: Соль проекции: фиксирована, чтобы и Python, и C++ (через файл) видели одно.
+#: Fixed so Python and C++ (via the metadata file) agree.
 DEFAULT_SALT = 0x51ED2701
 
-#: Варианты кодбука.
 QUANTIZE: tuple[str, ...] = ("dense", "bipolar")
 
-#: Абляции для проверки «а смысл вообще нужен?».
-#:
-#: ``none`` — настоящие GloVe-векторы;
-#: ``shuf`` — те же векторы, но приписанные другим словам (рвётся только связь
-#: «слово ↔ вектор», статистика кодбука та же);
-#: ``rand`` — случайные ``±1`` вместо GloVe (то есть ровно кодбук этапа 6, но на
-#: 2000 слов).
-#:
-#: Если граф решает задачу при ``shuf``/``rand`` так же, как при ``none``, значит
-#: он не пользовался смыслом. Это и есть контрольный опыт: он должен провалиться
-#: на аналогиях.
+#: Ablations: ``shuf`` = same vectors on other words (only the link breaks),
+#: ``rand`` = random +/-1. Equal scores mean the graph ignored meaning.
 VARIANTS: tuple[str, ...] = ("none", "shuf", "rand")
 
-#: Роли этапа 7. Первые шесть совпадают с этапом 6 (индексы и смысл), дальше
-#: добавлены две оси для задачи о транзитивности (``gt`` — «больше», ``lt`` —
-#: «меньше»).
+#: First six roles match stage 6; ``gt``/``lt`` drive transitivity.
 ROLES_SEM: tuple[str, ...] = (
     "subj", "verb", "obj", "clause_a", "clause_b", "decoy", "gt", "lt",
 )
 
-#: Индекс роли в матрице кодбука.
 ROLE_INDEX_SEM: dict[str, int] = {name: i for i, name in enumerate(ROLES_SEM)}
 
 
-# ---------------------------------------------------------------------------
-#  Курируемый словарь
-# ---------------------------------------------------------------------------
-#: Слова, которые нужны задачам этапа 7. Порядок важен только для
-#: воспроизводимости: сначала идут 500 слов этапа 6, потом этот список.
-#:
-#: Почему не «просто топ-2000 GloVe»: у задач есть конкретные факты («собака
-#: ест мясо», «столица Франции — Париж»), и все их слова обязаны быть в
-#: лексиконе. Частотное заполнение добавляет остальное, но смысловой каркас
-#: задаётся здесь — это часть постановки задачи, а не подгонка под ответ.
+#: Words the tasks need. The 500 stage 6 words must stay first (their indices
+#: are load-bearing); frequency fill supplies the rest.
 ROYAL: tuple[str, ...] = (
     "man", "woman", "king", "queen", "boy", "girl", "prince", "princess",
     "actor", "actress", "waiter", "waitress", "father", "mother", "son",
@@ -178,28 +101,28 @@ ANIMALS: tuple[str, ...] = (
     "turtle", "dolphin", "butterfly", "worm", "puppy", "kitten",
 )
 
-#: Слова фактов: еда, жилища, места работы, материалы, свойства.
+#: Fact vocabulary: food, habitats, workplaces, materials.
 SEMANTIC_EXTRA: tuple[str, ...] = (
-    # еда животных и людей
+    # animal and human food
     "meat", "bone", "rice", "milk", "hay", "grass", "corn", "potato", "leaf",
     "seed", "insect", "carrot", "cheese", "honey", "zebra", "fruit", "banana",
     "egg", "fly", "plant", "sugar", "flower", "nectar", "bread", "water",
-    # жилища и ландшафт
+    # habitats and landscape
     "house", "stable", "farm", "lake", "field", "forest", "savanna", "desert",
     "tree", "ocean", "soil", "hive", "web", "mountain", "garden", "nest",
     "den", "cage", "barn", "zoo", "sky", "sun", "moon", "star", "sea", "river",
-    # места работы
+    # workplaces
     "hospital", "school", "kitchen", "plane", "car", "court", "church",
     "restaurant", "theater", "studio", "bakery", "university", "prison",
     "factory", "office", "army", "laboratory", "library", "shop", "bank",
-    # материалы
+    # materials
     "wood", "steel", "gold", "glass", "cloth", "silk", "wool", "clay",
     "rubber", "leather", "paper", "stone", "metal", "silver", "iron", "brick",
     "cotton", "plastic",
-    # глаголы и служебные слова фактов
+    # verbs and function words used by the facts
     "eat", "live", "work", "make", "wear", "drive", "grow", "fly", "in", "of",
     "near", "under", "on", "with", "from",
-    # предметы, у которых есть материал
+    # objects that have a material
     "table", "knife", "coin", "window", "shirt", "dress", "sweater", "bottle",
     "cup", "wheel", "bag", "book", "roof", "bridge", "spoon", "ring", "floor",
     "throne", "crown", "palace", "priest", "scientist", "guard", "worker",
@@ -207,31 +130,26 @@ SEMANTIC_EXTRA: tuple[str, ...] = (
     "nurse", "lawyer", "judge", "chef", "teacher", "doctor", "soldier",
 )
 
-#: Полный курируемый список; дубликаты убираются при сборке словаря.
+#: Full curated list; duplicates drop out when the vocabulary is built.
 CURATED: tuple[str, ...] = (
     ROYAL + CAPITALS + NUMBERS + ANIMALS + SEMANTIC_EXTRA
 )
 
-#: Суффиксы, по которым отсекаются морфологические варианты уже взятых слов:
-#: «dogs», «walking», «walked», «quickly», «faster», «fastest». Без этого
-#: частотное заполнение набивает лексикон формами одних и тех же слов, и поиск
-#: становится легче, чем должен быть.
+#: Suffixes for rejecting morphological variants of words already taken;
+#: otherwise frequency fill adds "dogs"/"walked" next to the base form.
 _MORPH_SUFFIXES: tuple[tuple[str, int], ...] = (
     ("s", 1), ("es", 2), ("ing", 3), ("ed", 2), ("ly", 2), ("er", 2), ("est", 3),
 )
 
 
-# ---------------------------------------------------------------------------
-#  Загрузка GloVe
-# ---------------------------------------------------------------------------
 def glove_paths(dim: int) -> tuple[Path, Path, Path]:
-    """``(gz, npy, words)`` для размерности ``dim``."""
+    """``(gz, npy, words)`` paths for embedding dim ``dim``."""
     base = DATA_DIR / f"glove-wiki-gigaword-{dim}"
     return base.with_suffix(".gz"), DATA_DIR / f"glove{dim}.npy", DATA_DIR / f"words{dim}.txt"
 
 
 def download_glove(dim: int, verbose: bool = True) -> Path:
-    """Скачать архив GloVe, если его нет. Возвращает путь к ``.gz``."""
+    """Download the GloVe archive if missing; returns the ``.gz`` path."""
     gz, _, _ = glove_paths(dim)
     if gz.exists() and gz.stat().st_size > 1_000_000:
         return gz
@@ -248,11 +166,10 @@ def download_glove(dim: int, verbose: bool = True) -> Path:
 
 
 def read_glove_gz(path: str | Path, dim: int) -> tuple[list[str], np.ndarray]:
-    """Разобрать word2vec-текст GloVe: первая строка — ``N D``, дальше слова.
+    """Parse GloVe word2vec text: ``N D`` header, then one word per line.
 
-    Файл читается кусками по 8192 строки: ``np.fromstring`` на всём тексте сразу
-    потребовал бы гигабайт на строку, а построчный разбор 400 тысяч строк — это
-    минуты. Кусок — компромисс: разбор идёт на C, память ограничена.
+    Chunked so C parses the numbers with bounded memory; a per-line Python loop
+    over 400k lines takes minutes.
     """
     path = Path(path)
     words: list[str] = []
@@ -287,7 +204,7 @@ def load_glove(
     download: bool = True,
     verbose: bool = True,
 ) -> tuple[list[str], np.ndarray]:
-    """Словарь и матрица GloVe размерности ``dim`` (кэш в ``data/glove``)."""
+    """GloVe vocabulary and matrix for ``dim`` (cached in ``data/glove``)."""
     gz, npy, words_path = glove_paths(dim)
     if npy.exists() and words_path.exists():
         mat = np.load(npy)
@@ -309,11 +226,8 @@ def load_glove(
     return words, mat
 
 
-# ---------------------------------------------------------------------------
-#  Словарь семантического пространства
-# ---------------------------------------------------------------------------
 def _is_morph_variant(word: str, known: set[str]) -> bool:
-    """Морфологический вариант уже взятого слова? («dogs», «walked», «faster»)."""
+    """Morphological variant of an already-taken word ("dogs", "walked")?"""
     for suffix, cut in _MORPH_SUFFIXES:
         if word.endswith(suffix):
             stem = word[:-cut]
@@ -327,11 +241,9 @@ def build_vocabulary(
     n_words: int = DEFAULT_VOCAB,
     verbose: bool = False,
 ) -> tuple[str, ...]:
-    """Собрать словарь: 500 слов этапа 6, курируемый набор, частотное заполнение.
+    """500 stage 6 words, curated list, then frequency fill.
 
-    Инвариант, на который опирается весь проект: ``vocab[:500] == WORDS``.
-    Индексы слов этапа 6 не должны сдвинуться — иначе таблица этапа 6 и C++
-    перестанут соответствовать друг другу.
+    Invariant: ``vocab[:500] == WORDS``, or the stage 6 table and C++ desync.
     """
     glove_words, _ = load_glove(dim, verbose=verbose)
     index = {w: i for i, w in enumerate(glove_words)}
@@ -365,7 +277,7 @@ def build_vocabulary(
             f"курируемых слов нет в GloVe-{dim}: {sorted(set(missing_curated))}"
         )
 
-    for w in glove_words:                      # частотный порядок файла
+    for w in glove_words:                      # file order is frequency order
         if len(out) >= n_words:
             break
         if len(w) < 3 or not w.isalpha() or not w.islower():
@@ -381,16 +293,11 @@ def build_vocabulary(
     return tuple(out)
 
 
-# ---------------------------------------------------------------------------
-#  Проекция под VSA
-# ---------------------------------------------------------------------------
 def project_matrix(width: int, dim: int, salt: int = DEFAULT_SALT) -> np.ndarray:
-    """Матрица проекции ``[dim, width]`` из ``±1/√width``.
+    """Projection matrix ``[dim, width]`` of ``+/-1/sqrt(width)`` entries.
 
-    Это поворот на случайные знаки (аналог матрицы Адамара со случайной
-    перестановкой), а не плотная случайная матрица: умножить на знак — значит
-    сложить/вычесть, никакой арифметики с плавающей точкой в ядре. Масштаб
-    ``1/√width`` делает проекцию почти изометрией.
+    Random signs, not dense noise: in the kernel a sign is just add/subtract, and
+    the scale keeps the projection near-isometric.
     """
     j = np.arange(width, dtype=np.int64)
     k = np.arange(dim, dtype=np.int64)
@@ -399,19 +306,17 @@ def project_matrix(width: int, dim: int, salt: int = DEFAULT_SALT) -> np.ndarray
 
 
 def unit_rows(x: np.ndarray) -> np.ndarray:
-    """Нормировать строки на единицу (нулевые строки остаются нулевыми)."""
+    """Scale rows to unit length (zero rows stay zero)."""
     x = np.asarray(x, dtype=np.float32)
     norm = np.linalg.norm(x, axis=1, keepdims=True)
     return x / np.maximum(norm, np.float32(1e-12))
 
 
 def shuffle_perm(n: int, salt: int = DEFAULT_SALT) -> np.ndarray:
-    """Детерминированная перестановка ``0..n-1`` — для абляции ``shuf``.
+    """Deterministic permutation of ``0..n-1`` for the ``shuf`` ablation.
 
-    Линейная: ``perm[i] = (a·i + b) mod n``, где ``a`` нечётно и не делится на
-    простые множители ``n`` (для 2000 это «не делится на 5»). Обратима,
-    равномерна, без случайных чисел — значит, воспроизводима и не зависит от
-    версии numpy.
+    Affine ``perm[i] = (a*i + b) mod n`` with ``a`` odd and coprime to ``n``: no
+    RNG, so it is stable across numpy versions.
     """
     a = 2 * int(salt % max(1, n // 2)) + 1
     while math.gcd(a, n) != 1:
@@ -421,19 +326,16 @@ def shuffle_perm(n: int, salt: int = DEFAULT_SALT) -> np.ndarray:
 
 
 def center_and_drop_pcs(x: np.ndarray, drop_pcs: int = 0) -> np.ndarray:
-    """Убрать среднее и несколько главных компонент.
+    """Subtract the mean and optionally the top principal components.
 
-    Среднее GloVe — это общее направление «частого слова»: если его не убрать,
-    все косинусы смещены вверх. Главные компоненты (1-3) кодируют частоту и
-    часть речи; для аналогий их вычитание помогает, для «сырой» геометрии —
-    почти нет. Оставлено параметром, чтобы это можно было измерить, а не
-    утверждать.
+    The mean is a shared "frequent word" direction that inflates every cosine;
+    PCs 1-3 encode frequency and POS. Dropping them is a measured knob.
     """
     x = np.asarray(x, dtype=np.float32)
     x = x - x.mean(axis=0, keepdims=True)
     if drop_pcs <= 0:
         return x
-    # Экономный SVD: нужны только правые сингулярные векторы старших компонент.
+    # Only the right singular vectors of the top components are needed.
     _, _, vt = np.linalg.svd(x, full_matrices=False)
     basis = vt[:drop_pcs]
     return x - (x @ basis.T) @ basis
@@ -441,14 +343,10 @@ def center_and_drop_pcs(x: np.ndarray, drop_pcs: int = 0) -> np.ndarray:
 
 @dataclass(frozen=True, eq=False)
 class SemanticSpace:
-    """Кодбук этапа 7: семантические векторы слов + роли.
+    """Stage 7 codebook: word vectors plus roles.
 
-    Раскладка ровно как у ``Lexicon`` этапа 6, поэтому весь остальной код
-    (граф, обучение, экспорт) не знает, откуда взялись векторы:
-
-    * строка ``0`` — нейтральный элемент;
-    * ``1..n_words`` — слова;
-    * дальше — роли в порядке ``ROLES_SEM``.
+    Layout matches the stage 6 ``Lexicon``: row 0 neutral, ``1..n_words`` words,
+    then roles in ``ROLES_SEM`` order.
     """
 
     dim: int
@@ -460,12 +358,11 @@ class SemanticSpace:
     vocab: tuple[str, ...]
     matrix: np.ndarray          # [n_words + 1 + n_roles, width], float32
     retention: dict[str, float]
-    variant: str = "none"       # "none" | "shuf" | "rand" — абляции
+    variant: str = "none"       # "none" | "shuf" | "rand" (ablations)
 
-    # ------------------------------------------------------------------
     @property
     def kind(self) -> str:
-        """Строка-идентификатор кодбука: попадает в JSON графа."""
+        """Codebook identifier; ends up in the graph JSON."""
         base = f"glove{self.dim}-{self.quantize}"
         return base if self.variant == "none" else f"{base}-{self.variant}"
 
@@ -474,14 +371,13 @@ class SemanticSpace:
         return len(ROLES_SEM)
 
     def role_names(self) -> tuple[str, ...]:
-        """Имена ролей в том порядке, в каком они лежат в матрице."""
+        """Role names in matrix order."""
         return ROLES_SEM
 
     @property
     def n_vectors(self) -> int:
         return self.n_words + 1 + self.n_roles
 
-    # ------------------------------------------------------------------
     def vector(self, idx: int) -> np.ndarray:
         return self.matrix[int(idx)]
 
@@ -489,7 +385,7 @@ class SemanticSpace:
         return self.matrix[0]
 
     def words(self) -> np.ndarray:
-        """Векторы слов ``[n_words, width]`` — по ним идёт поиск ответа."""
+        """Word vectors ``[n_words, width]``: the answer search space."""
         return self.matrix[1:self.n_words + 1]
 
     def word(self, i: int) -> str:
@@ -501,7 +397,6 @@ class SemanticSpace:
     def role(self, name: str) -> np.ndarray:
         return self.matrix[self.n_words + 1 + ROLE_INDEX_SEM[name]]
 
-    # ------------------------------------------------------------------
     def cosine(self, a: int | str, b: int | str) -> float:
         i = self.word_id(a) if isinstance(a, str) else int(a)
         j = self.word_id(b) if isinstance(b, str) else int(b)
@@ -511,11 +406,10 @@ class SemanticSpace:
         return float(va @ vb) / max(na * nb, 1e-12)
 
     def neighbours(self, word: str | int, k: int = 8) -> list[tuple[str, float]]:
-        """Ближайшие слова по косинусу — проверка, что смысл на месте.
+        """Nearest words by cosine: did meaning survive the projection?
 
-        Косинус, а не скалярное произведение: строки кодбука имеют длину
-        √width (масштаб этапа 6), поэтому сырое произведение отличалось бы от
-        косинуса в 512 раз — число верное, но читать его невозможно.
+        Cosine, not dot product: rows have length sqrt(width), so raw products
+        would be 512x larger - correct but unreadable.
         """
         i = self.word_id(word) if isinstance(word, str) else int(word)
         w = self.words()
@@ -541,13 +435,11 @@ class SemanticSpace:
             f"NN@1={100 * r.get('nn', 0):.1f}%{tail}"
         )
 
-    # ------------------------------------------------------------------
     def save(self, path: str | Path | None = None) -> tuple[Path, Path]:
-        """Сохранить кодбук: сырые ``float32`` + JSON-описание рядом.
+        """Save the codebook: raw ``float32`` matrix plus a JSON sidecar.
 
-        Бинарный файл — это то, что читает C++: 2000×512 чисел. JSON рядом
-        хранит слова, параметры проекции и контрольные суммы, чтобы кодбук
-        нельзя было «незаметно» подменить.
+        C++ reads the binary; the JSON carries words, projection parameters and
+        checksums so a swapped codebook cannot go unnoticed.
         """
         if path is None:
             path = SPACE_DIR / f"{self.kind}-w{self.width}.f32"
@@ -580,7 +472,6 @@ class SemanticSpace:
         )
         return path, meta_path
 
-    # ------------------------------------------------------------------
     @classmethod
     def build(
         cls,
@@ -593,7 +484,7 @@ class SemanticSpace:
         variant: str = "none",
         verbose: bool = False,
     ) -> "SemanticSpace":
-        """Построить кодбук с нуля из GloVe (медленно: SVD + 400k строк)."""
+        """Build a codebook from scratch (slow: SVD + 400k lines)."""
         if quantize not in QUANTIZE:
             raise ValueError(f"неизвестное квантование: {quantize!r}")
         if variant not in VARIANTS:
@@ -610,41 +501,30 @@ class SemanticSpace:
         pre_cos = _cosine_matrix(x)
         proj = x @ project_matrix(width, dim, salt)
         if quantize == "bipolar":
-            # Знак — это уже готовый ±1-вектор: длина у всех одна, поэтому
-            # нормировка на √width возвращает и косинус, и точную обратимость.
+            # Sign is already a +/-1 vector: unit normalisation then restores
+            # both cosine and exact involution.
             vecs = np.where(proj >= 0.0, np.float32(1.0), np.float32(-1.0))
         else:
             vecs = proj
         vecs = unit_rows(vecs)
         if variant == "shuf":
-            # Абляция «смысл не нужен»: те же самые векторы, но приписанные
-            # другим словам. Кодбук остаётся ровно таким же по статистике
-            # (попарные косинусы те же), и только связь «слово ↔ вектор»
-            # рвётся. Если граф решает задачу и так — он не пользовался смыслом.
+            # Same vectors, other words: pairwise cosines unchanged, only the
+            # word<->vector link is broken.
             vecs = vecs[shuffle_perm(n_words, salt)]
         elif variant == "rand":
-            # Абляция «этап 6»: случайные ±1 вместо GloVe. Та же ширина, та же
-            # нормировка, никакой семантики.
+            # Stage 6 ablation: random +/-1, same width, no semantics.
             jj = np.arange(width, dtype=np.int64)
             vecs = hashed_sign(
                 np.arange(n_words, dtype=np.int64)[:, None], jj[None, :],
                 salt ^ 0x5BD1E995,
             ).astype(np.float32) / np.float32(np.sqrt(width))
 
-        # ---- масштаб ----------------------------------------------------
-        # Слова нормированы на единицу — это удобно для косинуса, но плохо для
-        # смешивания каналов: ``BIND`` двух единичных векторов даёт вектор
-        # длины 1/√width (поэлементное произведение «сжимает»), а роли и
-        # нейтральный элемент остаются длины 1. Тогда факт (сумма трёх
-        # связываний) оказывается в 13 раз короче любого канала, мягкая смесь
-        # каналов в начале обучения — это почти чистый шум роли, и потеря
-        # намертво встаёт в ``log(2000)`` с нулевым градиентом.
-        #
-        # Поэтому приводим кодбук к тому же масштабу, что на этапе 6: слова и
-        # роли длины √width, нейтральный — ровно единицы. Для ``bipolar`` это
-        # буквально кодбук этапа 6 (компоненты ±1), для ``dense`` — те же
-        # направления, умноженные на √width. Косинусы и точность от этого не
-        # меняются (все операции однородны), а обусловленность — меняется.
+        # Rescale to the stage 6 convention: words and roles of length
+        # sqrt(width), neutral exactly ones. Unit-length words would make BIND of
+        # two vectors 1/sqrt(width) long, so a fact would be ~13x shorter than a
+        # channel and the soft channel mix would start as pure role noise (loss
+        # stuck at log(2000), zero gradient). Cosines are unaffected: every
+        # operation here is homogeneous.
         scale = np.float32(np.sqrt(width))
         mat = np.zeros((n_words + 1 + len(ROLES_SEM), width), dtype=np.float32)
         mat[0] = 1.0                                  # BIND(x, 1) = x
@@ -682,9 +562,6 @@ class SemanticSpace:
         )
 
 
-# ---------------------------------------------------------------------------
-#  Метрики сохранения смысла
-# ---------------------------------------------------------------------------
 def _cosine_matrix(x: np.ndarray) -> np.ndarray:
     u = unit_rows(x)
     return u @ u.T
@@ -696,17 +573,12 @@ def retention_report(
     sample: int = 400,
     jl_cos: np.ndarray | None = None,
 ) -> dict[str, float]:
-    """Насколько проекция сохранила геометрию GloVe — числом, а не на слово.
+    """How much GloVe geometry the projection kept, as numbers not claims.
 
-    * ``corr`` — корреляция попарных косинусов «до/после» по случайной выборке
-      пар (полная матрица 2000² считается, но корреляция по 400² парам
-      достаточна и быстро пересчитывается);
-    * ``nn`` — доля слов, у которых ближайший сосед остался тем же;
-    * ``corr_jl``/``nn_jl`` — то же, но эталоном служит геометрия **после**
-      центрирования и вычитания главных компонент. Это честное разделение
-      двух шагов: вычитание PCs геометрию меняет намеренно (и сильно), а
-      проекция Джонсона-Линденштраусса обязана её сохранить. Одно число на
-      оба шага скрывало бы, какой из них что сделал.
+    ``corr``/``nn``: pairwise-cosine correlation and share of unchanged nearest
+    neighbours over a 400-word sample. ``corr_jl``/``nn_jl`` measure against the
+    geometry after centering/PC removal, separating the deliberate PC loss from
+    the JL step.
     """
     n = space.n_words
     proj_cos = _cosine_matrix(space.words())
@@ -724,7 +596,7 @@ def retention_report(
     np.fill_diagonal(proj_nn, -2.0)
     nn = float((raw_nn.argmax(axis=1) == proj_nn.argmax(axis=1)).mean())
 
-    # Средний косинус у ближайшего соседа: сразу видно, «плотное» ли пространство.
+    # Mean cosine of the nearest neighbour: how dense the space is.
     top = np.sort(proj_nn, axis=1)[:, -1]
     out = {
         "corr": corr,
@@ -744,9 +616,6 @@ def retention_report(
     return out
 
 
-# ---------------------------------------------------------------------------
-#  Кэш кодбуков
-# ---------------------------------------------------------------------------
 _SPACE_CACHE: dict[tuple[str, int], SemanticSpace] = {}
 
 
@@ -755,10 +624,9 @@ def space_path(kind: str, width: int) -> Path:
 
 
 def get_semantic_space(kind: str = "glove100-dense", width: int = 512) -> SemanticSpace:
-    """Кодбук по строке-идентификатору (``glove100-dense``), с кэшем на диск и в память.
+    """Codebook by identifier (``glove100-dense``), cached on disk and in RAM.
 
-    Кэш в памяти обязателен: кодбук — это 4 МБ, а ``task.lexicon`` запрашивается
-    на каждой строке таблицы.
+    RAM caching matters: 4 MB per codebook, requested once per table row.
     """
     key = (kind, width)
     if key in _SPACE_CACHE:
@@ -777,9 +645,8 @@ def get_semantic_space(kind: str = "glove100-dense", width: int = 512) -> Semant
         space.save(path)
     else:
         space = SemanticSpace.load(path)
-        # Файл мог быть собран с другими умолчаниями (число выброшенных
-        # компонент, соль) — тогда его надо пересобрать, иначе молча получим
-        # геометрию не того этапа. Проверяем ровно то, что влияет на проекцию.
+        # Rebuild if the file was built with other projection defaults
+        # (drop_pcs, salt): silently mixing geometries would invalidate results.
         if (space.drop_pcs, space.salt) != (DEFAULT_DROP_PCS, DEFAULT_SALT):
             space = SemanticSpace.build(
                 dim=space.dim, width=width, quantize=space.quantize,

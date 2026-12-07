@@ -1,30 +1,8 @@
-"""Дискретная добивка структуры: поиск по таблицам истинности.
+"""Discrete refinement: local search over truth-table bit masks.
 
-Зачем это нужно
----------------
-Градиент двигает логиты каждого узла **независимо**. Поэтому он хорошо находит
-структуру «в целом», но застревает там, где нужно согласованно изменить
-несколько узлов сразу. Классический пример — перенос в сложении: чтобы довести
-схему до конца, надо одновременно создать узел ``AND(c1, a1^b1)`` и подключить
-его к выходу ``s2``. Пока узел не подключён к выходу, его градиент равен нулю,
-а подключение — отдельное дискретное действие.
-
-Это та же проблема, что и у DARTS: после дифференцируемого поиска архитектуру
-дискретизируют и доучивают. Здесь «доучивание» — локальный поиск по дискретным
-правкам графа.
-
-Почему это быстро
------------------
-Задача маленькая: 4 входа — это 16 строк таблицы истинности. Значит значение
-любого узла — это 16-битная маска, а операция над узлами — одна побитовая
-операция над целым числом. Проверка целой структуры стоит несколько десятков
-таких операций, поэтому можно честно перебрать **всё** соседство (смена
-операции, переподключение ребра, смена выхода, добавление узла, вставка узла
-в выход) и брать строго лучшее.
-
-Базис поиска — булев: AND, OR, XOR, NAND, COPY. Это не ограничение, а
-требование: экспортируемый граф обязан оставаться в {0, 1}, иначе побитовые
-операции C++ перестанут совпадать с полиномиальными операциями обучения.
+The gradient moves node logits independently, so it cannot create a node and wire
+it in one step (an unwired node has zero gradient) -- yet a carry chain needs
+exactly that. A value is a 16-bit row mask, so one candidate costs a few int ops.
 """
 
 from __future__ import annotations
@@ -38,16 +16,14 @@ from .export import HardGraph, arity_of
 from .model import ALL_OPS, UNARY_OPS
 from .tasks import Task
 
-#: Операции, допустимые в добивке (все сохраняют значения в {0, 1}).
+#: Operations allowed in refinement (all keep values in {0, 1}).
 BOOLEAN_OPS: tuple[str, ...] = ("AND", "OR", "XOR", "NAND", "COPY")
 
-#: Операции для добивки мягкого графа. Это весь базис, кроме ``ADD``:
-#: сложение — единственная операция, которая выводит значение за пределы [0, 1]
-#: даже при входах из [0, 1], а мягкий граф обязан оставаться вероятностным.
+#: Refinement basis for soft graphs: everything but ``ADD``, the only op that
+#: leaves [0, 1] even on [0, 1] inputs; a soft graph must stay probabilistic.
 SOFT_SAFE_OPS: tuple[str, ...] = tuple(op for op in ALL_OPS if op != "ADD")
 
-#: Как заменить арифметические операции при переходе к булеву базису.
-#: На значениях 0/1 это тождественная замена.
+#: How to map arithmetic ops into the boolean basis; identity on 0/1 values.
 _ARITH_TO_BOOL = {"ADD": "OR", "MUL": "AND"}
 
 
@@ -63,17 +39,12 @@ class RefineResult:
     skipped: bool = False
 
 
-# ---------------------------------------------------------------------------
 class TruthTable:
-    """Задача, переведённая в битовые маски.
+    """Task converted to row bit masks.
 
-    ``in_vecs[i]`` — маска входа ``i``: бит ``r`` равен значению входа на строке
-    ``r`` таблицы истинности. ``target[o]`` — такая же маска для выхода ``o``.
-
-    ``max_rows`` ограничивает число строк. Для add8 полная таблица — это
-    65 536 бит на узел (8 КБ), и перебор соседства на ней стоит секунды на шаг.
-    Поиск тогда идёт по равномерной подвыборке, а итоговая точность всегда
-    пересчитывается на полной таблице.
+    ``in_vecs[i]`` has bit ``r`` set to input ``i``'s value on row ``r``;
+    ``target[o]`` is the same for output ``o``. ``max_rows`` subsamples because a
+    full add8 table costs seconds; accuracy is always recomputed on the full table.
     """
 
     def __init__(self, task: Task, max_rows: int | None = None, seed: int = 0) -> None:
@@ -121,7 +92,7 @@ class TruthTable:
         src: tuple[tuple[int, int], ...],
         outs: tuple[int, ...],
     ) -> int:
-        """Сколько строк таблицы истинности решены полностью верно."""
+        """How many truth-table rows are solved exactly."""
         vals = self.masks(ops, src)
         ok = self.full
         for o, tgt in zip(outs, self.target):
@@ -129,30 +100,28 @@ class TruthTable:
         return ok.bit_count()
 
 
-# ---------------------------------------------------------------------------
 def accuracy(graph: HardGraph, x: np.ndarray, y: np.ndarray) -> float:
-    """Доля примеров, где верны ВСЕ выходные биты."""
+    """Share of rows where all output bits are correct."""
     pred = graph.simulate_all(x)
     return float((pred == y).all(axis=1).mean())
 
 
 def bit_accuracy(graph: HardGraph, x: np.ndarray, y: np.ndarray) -> float:
-    """Доля верных отдельных выходных битов."""
+    """Share of correct individual output bits."""
     pred = graph.simulate_all(x)
     return float((pred == y).mean())
 
 
 def boolean_domain(graph: HardGraph, x: np.ndarray) -> bool:
-    """Остаются ли все значения графа в {0, 1}."""
+    """Whether all graph values stay in {0, 1}."""
     if graph.is_soft:
         return False
     vals = graph.simulate_all_nodes(x)
     return bool(np.all((vals == 0) | (vals == 1)))
 
 
-# ---------------------------------------------------------------------------
 def _to_boolean_basis(graph: HardGraph) -> tuple[tuple[str, ...], tuple[tuple[int, int], ...], tuple[int, ...]]:
-    """Привести структуру к булеву базису (ADD→OR, MUL→AND)."""
+    """Map the structure into the boolean basis (ADD->OR, MUL->AND)."""
     ops = tuple(_ARITH_TO_BOOL.get(op, op) for op in graph.ops)
     src = tuple((int(a), int(b)) for a, b in graph.src)
     outs = tuple(int(o) for o in graph.outputs)
@@ -166,17 +135,17 @@ def _neighbors(
     n_inputs: int,
     max_nodes: int,
 ):
-    """Все структуры, отличающиеся одной правкой."""
+    """All structures differing by one edit."""
     m = len(ops)
     limit = n_inputs + m
 
-    # 1) смена операции узла
+    # 1) change a node's operation
     for j in range(m):
         for op in BOOLEAN_OPS:
             if op != ops[j]:
                 yield (ops[:j] + (op,) + ops[j + 1:], src, outs)
 
-    # 2) переподключение одного входа узла (только на более ранний — DAG)
+    # 2) rewire one input of a node (earlier slots only, keeps the DAG)
     for j in range(m):
         for slot in (0, 1):
             a, b = src[j]
@@ -186,20 +155,20 @@ def _neighbors(
                 ns = (v, b) if slot == 0 else (a, v)
                 yield (ops, src[:j] + (ns,) + src[j + 1:], outs)
 
-    # 3) смена выхода
+    # 3) change the output
     for o in range(len(outs)):
         for v in range(limit):
             if v != outs[o]:
                 yield (ops, src, outs[:o] + (v,) + outs[o + 1:])
 
-    # 4) добавление узла
+    # 4) append a node
     if m < max_nodes:
         for op in BOOLEAN_OPS:
             for a in range(limit):
                 for b in range(a, limit):
                     yield (ops + (op,), src + ((a, b),), outs)
 
-    # 5) вставка узла прямо в выход: out[o] = op1(out[o], op2(a, b))
+    # 5) insert nodes right at the output: out[o] = op1(out[o], op2(a, b))
     if m + 2 <= max_nodes:
         for o in range(len(outs)):
             old = outs[o]
@@ -222,7 +191,7 @@ def _search(
     seed: int,
     plateau: int,
 ) -> tuple[tuple, int, int]:
-    """Один проход локального поиска. Возвращает (структура, счёт, шагов)."""
+    """One local-search pass. Returns (structure, score, steps)."""
     rng = random.Random(seed)
     ops, src, outs = start
     best = start
@@ -244,7 +213,7 @@ def _search(
             if s > improving_score:
                 improving_score, improving = s, cand
             elif s == improving_score and improving is not None and len(cand[0]) < len(improving[0]):
-                improving = cand            # та же точность — берём схему проще
+                improving = cand            # same accuracy: prefer the simpler graph
             elif s == cur_score:
                 neutral.append(cand)
 
@@ -255,8 +224,8 @@ def _search(
                 best = improving
                 stale = 0
         elif neutral:
-            # Плато: предпочитаем шаги, которые наращивают схему, иначе узел,
-            # который ещё ни к чему не подключён, никогда не появится.
+            # Plateau: prefer steps that grow the graph, otherwise a node that is
+            # not wired to anything yet would never appear.
             grown = [c for c in neutral if len(c[0]) > len(ops)]
             ops, src, outs = rng.choice(grown if grown else neutral)
             stale += 1
@@ -280,15 +249,12 @@ def refine(
     restarts: int = 6,
     max_rows: int | None = None,
 ) -> RefineResult:
-    """Локальный поиск по дискретным правкам структуры.
+    """Local search over discrete structural edits.
 
-    На каждом шаге перебирается всё соседство; берётся строго лучшее. Если
-    улучшений нет, делается случайный **нейтральный** шаг (точность та же) —
-    иначе нельзя добавить узел, который сам по себе ещё ни к чему не подключён.
-
-    Граф с вероятностными узлами не добивается: весь поиск построен на булевых
-    масках, а значения ``AVG``/``THRESHOLD`` в {0, 1} не лежат. Такой граф
-    возвращается как есть с ``skipped=True``.
+    Each step enumerates the whole neighbourhood and takes a strictly better one;
+    if nothing improves, a random **neutral** step of equal accuracy is taken --
+    without it a new, still unwired node could never appear. Soft graphs come back
+    unchanged with ``skipped=True``: the search works on boolean masks.
     """
     if graph.is_soft:
         x, y = task.table()
@@ -341,9 +307,7 @@ def refine(
     )
 
 
-# ---------------------------------------------------------------------------
-# Добивка для графов с вероятностными узлами
-# ---------------------------------------------------------------------------
+# Refinement for graphs with probabilistic nodes
 def _clone(g: HardGraph) -> HardGraph:
     return HardGraph(
         task=g.task,
@@ -358,15 +322,11 @@ def _clone(g: HardGraph) -> HardGraph:
 
 
 def _soft_neighbors(g: HardGraph, pool: tuple[str, ...], allow_insert: bool = True):
-    """Всё соседство мягкого графа.
+    """Full neighbourhood of a soft graph.
 
-    Ходы: сменить операцию узла, переподключить узел, удалить узел, вставить
-    новый узел прямо на выход. Последний ход — составной (создать узел и
-    подключить его), именно его не хватает градиенту: новый узел, пока он не
-    подключён к выходу, получает нулевой градиент.
-
-    ``allow_insert=False`` отключает вставку. Это нужно, когда граф уже решает
-    задачу: тогда мы не ищем, чем его дополнить, а ищем, что из него убрать.
+    Moves: change an operation, rewire, remove a node, insert one at the output.
+    Insertion creates and wires in one step -- exactly what the gradient lacks.
+    ``allow_insert`` goes off once the task is solved and we only want it smaller.
     """
     n = g.n_nodes
     slots = g.n_inputs + n
@@ -408,7 +368,7 @@ def _soft_neighbors(g: HardGraph, pool: tuple[str, ...], allow_insert: bool = Tr
 
 
 def _remove_node(g: HardGraph, j: int) -> HardGraph:
-    """Удалить узел ``j``, заменив все ссылки на него его первым входом."""
+    """Remove node ``j``, replacing every reference to it with its first input."""
     node = g.n_inputs + j
     repl = g.src[j][0]
 
@@ -432,12 +392,11 @@ def _remove_node(g: HardGraph, j: int) -> HardGraph:
 
 
 def _simplify(g: HardGraph, score, target: int, rounds: int = 60) -> HardGraph:
-    """Убрать всё, без чего граф остаётся правильным.
+    """Drop everything the graph does not need to stay correct.
 
-    Поиск идёт нейтральными шагами и накапливает «мусор»: узлы, которые
-    ничего не решают, копии входов, лишние обёртки. Здесь каждое такое
-    упрощение проверяется и откатывается, если ломает точность. В итоге
-    остаётся структура, которую не стыдно показать.
+    Neutral steps accumulate junk: dead nodes, copies of inputs, extra wrappers.
+    Each simplification is verified on the full table and rolled back if it breaks
+    accuracy.
     """
     for _ in range(rounds):
         changed = False
@@ -450,7 +409,7 @@ def _simplify(g: HardGraph, score, target: int, rounds: int = 60) -> HardGraph:
         if changed:
             continue
 
-        # Заменить операцию на копию одного из входов — дешевле и понятнее.
+        # Replace an operation with a copy of one input: cheaper and clearer.
         for j in range(g.n_nodes):
             if g.ops[j] == "COPY":
                 continue
@@ -480,17 +439,11 @@ def refine_soft(
     restarts: int = 4,
     max_nodes: int | None = None,
 ) -> RefineResult:
-    """Дискретная добивка графа, в котором есть вероятностные узлы.
+    """Discrete refinement for graphs containing probabilistic nodes.
 
-    Отличие от булевой добивки — в способе считать значение. Там значение узла
-    было битовой маской, и вся проверка структуры сводилась к нескольким
-    побитовым операциям над целыми числами. Здесь значения — вероятности, их
-    приходится считать честно на ``float``, поэтому проверка одной структуры
-    дороже. Зато таблица maj4 — всего 16 строк, и полный перебор соседства
-    остаётся быстрым.
-
-    Порог срабатывания — «строго больше половины строк решено верно»: мягкий
-    выход сравнивается с 0.5, как это сделает C++.
+    Values are probabilities, not bit masks, so every candidate is simulated in
+    float and costs more -- fine for maj4's 16 rows. A row counts when the 0.5
+    comparison agrees, exactly as the C++ side does it.
     """
     x, y = task.table()
     y = y.astype(np.int64)
@@ -506,13 +459,13 @@ def refine_soft(
     total = len(x)
 
     def key(g: HardGraph) -> tuple[int, int]:
-        """Сначала точность, потом размер: из двух правильных графов лучше меньший."""
+        """Accuracy first, then size: of two correct graphs the smaller wins."""
         c = score(g)
         return (c, -g.n_nodes) if c >= total else (c, 0)
 
-    # Два старта: найденное градиентом и «с чистого листа». Градиент часто
-    # оставляет один случайный узел, и из него локальный поиск приходит в
-    # разные по размеру решения — берём то, что меньше при той же точности.
+    # Two starts: the graph found by the gradient and a blank slate. The gradient
+    # often leaves a single random node; local search then reaches solutions of
+    # different sizes, so we keep the smaller one at equal accuracy.
     seeds = [start]
     if start.n_nodes <= 2 and total <= 4096:
         seeds.append(
@@ -550,7 +503,7 @@ def refine_soft(
                         best, best_key = cur, cur_key
                     continue
 
-                # Локальный максимум: случайный нейтральный шаг, чтобы не застрять.
+                # Local maximum: take a random neutral step to escape.
                 if stale > plateau:
                     break
                 moves = [

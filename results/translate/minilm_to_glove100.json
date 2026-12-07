@@ -1,0 +1,19 @@
+{
+  "format": "diffgraph-text2concept",
+  "version": 1,
+  "source": "all-MiniLM-L6-v2",
+  "model_dir": "models\\minilm",
+  "encoder_backend": "local-bert",
+  "dim_in": 384,
+  "dim_out": 100,
+  "n_words": 2000,
+  "lambda": 0.01,
+  "glove_mean_norm": 3.156459093093872,
+  "drop_pcs": 0,
+  "reconstruction_cos": 0.781068646214242,
+  "analogy_accuracy": 0.7592592592592593,
+  "analogy_rows": 54,
+  "fit_seconds": 1.5841619999991963,
+  "stage7_codebook": "glove100-dense",
+  "stage7_width": 512
+}

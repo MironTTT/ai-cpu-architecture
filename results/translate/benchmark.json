@@ -1,0 +1,459 @@
+{
+  "format": "diffgraph-text2concept-bench",
+  "version": 1,
+  "created": "2026-11-26T23:25:30+07:00",
+  "python": "3.14.7",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu_count": 12,
+  "model": "all-MiniLM-L6-v2, 384 компонент, backend=local-bert, модель=E:\\PythonProjects\\ai-cpu-architecture\\models\\minilm",
+  "load_seconds": 0.11294140000245534,
+  "projector": {
+    "format": "diffgraph-text2concept",
+    "version": 1,
+    "source": "all-MiniLM-L6-v2",
+    "model_dir": "models\\minilm",
+    "encoder_backend": "local-bert",
+    "dim_in": 384,
+    "dim_out": 100,
+    "n_words": 2000,
+    "lambda": 0.01,
+    "glove_mean_norm": 3.156459093093872,
+    "drop_pcs": 0,
+    "reconstruction_cos": 0.781068646214242,
+    "analogy_accuracy": 0.7592592592592593,
+    "analogy_rows": 54,
+    "fit_seconds": 1.5841619999991963,
+    "stage7_codebook": "glove100-dense",
+    "stage7_width": 512
+  },
+  "relations": {
+    "format": "diffgraph-text2concept-relations",
+    "version": 1,
+    "lambda": 100.0,
+    "width": 512,
+    "verbs": [
+      "eat",
+      "live",
+      "in",
+      "make",
+      "work"
+    ],
+    "pairs": {
+      "eat": 120,
+      "live": 40,
+      "in": 32,
+      "make": 22,
+      "work": 20
+    },
+    "stage7_codebook": "glove100-dense"
+  },
+  "repeat": 8,
+  "cases": [
+    {
+      "query": "king - man + woman",
+      "expected": "queen",
+      "mode": "analogy-graph",
+      "best": "queen",
+      "cos": 0.637971,
+      "hit": true,
+      "samples": [
+        {
+          "neuro_ms": 6.404299994756002,
+          "cpp_core_ms": 0.309733333,
+          "cpp_graph_ms": 0.000237067,
+          "cpp_readout_ms": 0.379633333,
+          "cpp_load_ms": 37.165,
+          "cpp_wall_ms": 57.84049999783747,
+          "total_ms": 69.98270000622142
+        },
+        {
+          "neuro_ms": 6.615199999941979,
+          "cpp_core_ms": 0.364507143,
+          "cpp_graph_ms": 0.0003033,
+          "cpp_readout_ms": 0.354313793,
+          "cpp_load_ms": 38.63,
+          "cpp_wall_ms": 59.07209999713814,
+          "total_ms": 71.30299999698764
+        },
+        {
+          "neuro_ms": 6.683599996904377,
+          "cpp_core_ms": 0.35322069,
+          "cpp_graph_ms": 0.000283634,
+          "cpp_readout_ms": 0.313009091,
+          "cpp_load_ms": 38.0177,
+          "cpp_wall_ms": 57.18199999682838,
+          "total_ms": 69.80420000036247
+        },
+        {
+          "neuro_ms": 5.820200000016484,
+          "cpp_core_ms": 0.30713939399999995,
+          "cpp_graph_ms": 0.000291869,
+          "cpp_readout_ms": 0.303157576,
+          "cpp_load_ms": 38.4862,
+          "cpp_wall_ms": 57.103099999949336,
+          "total_ms": 68.0449999999837
+        },
+        {
+          "neuro_ms": 5.415799998445436,
+          "cpp_core_ms": 0.341313333,
+          "cpp_graph_ms": 0.00024798999999999996,
+          "cpp_readout_ms": 0.364971429,
+          "cpp_load_ms": 37.8004,
+          "cpp_wall_ms": 58.01149999751942,
+          "total_ms": 69.77229999756673
+        },
+        {
+          "neuro_ms": 5.5302999971900135,
+          "cpp_core_ms": 0.354144828,
+          "cpp_graph_ms": 0.00030710300000000003,
+          "cpp_readout_ms": 0.366525,
+          "cpp_load_ms": 37.6478,
+          "cpp_wall_ms": 57.23739999666577,
+          "total_ms": 68.12459999491693
+        },
+        {
+          "neuro_ms": 5.936600005952641,
+          "cpp_core_ms": 0.301044118,
+          "cpp_graph_ms": 0.000295954,
+          "cpp_readout_ms": 0.35653793100000003,
+          "cpp_load_ms": 37.3066,
+          "cpp_wall_ms": 56.34099999588216,
+          "total_ms": 67.19159999920521
+        },
+        {
+          "neuro_ms": 5.081900002551265,
+          "cpp_core_ms": 0.35299310300000003,
+          "cpp_graph_ms": 0.00026994000000000003,
+          "cpp_readout_ms": 0.325183871,
+          "cpp_load_ms": 37.8384,
+          "cpp_wall_ms": 57.222000003093854,
+          "total_ms": 68.53769999725046
+        }
+      ],
+      "stats": {
+        "neuro_ms": {
+          "n": 8,
+          "median": 5.878400002984563,
+          "mean": 5.935987499469775,
+          "min": 5.081900002551265,
+          "max": 6.683599996904377
+        },
+        "cpp_core_ms": {
+          "n": 8,
+          "median": 0.347153218,
+          "mean": 0.33551199275,
+          "min": 0.301044118,
+          "max": 0.364507143
+        },
+        "cpp_graph_ms": {
+          "n": 8,
+          "median": 0.0002877515,
+          "mean": 0.000279607125,
+          "min": 0.000237067,
+          "max": 0.00030710300000000003
+        },
+        "cpp_readout_ms": {
+          "n": 8,
+          "median": 0.35542586200000004,
+          "mean": 0.345416503,
+          "min": 0.303157576,
+          "max": 0.379633333
+        },
+        "cpp_load_ms": {
+          "n": 8,
+          "median": 37.8194,
+          "mean": 37.8615125,
+          "min": 37.165,
+          "max": 38.63
+        },
+        "cpp_wall_ms": {
+          "n": 8,
+          "median": 57.22969999987981,
+          "mean": 57.501199998114316,
+          "min": 56.34099999588216,
+          "max": 59.07209999713814
+        },
+        "total_ms": {
+          "n": 8,
+          "median": 69.1549999974086,
+          "mean": 69.09513749906182,
+          "min": 67.19159999920521,
+          "max": 71.30299999698764
+        }
+      }
+    },
+    {
+      "query": "dog eat",
+      "expected": "meat",
+      "mode": "relation:eat",
+      "best": "meat",
+      "cos": 0.880078,
+      "hit": true,
+      "samples": [
+        {
+          "neuro_ms": 4.866700001002755,
+          "cpp_core_ms": 0.319546875,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.314303125,
+          "cpp_load_ms": 26.3122,
+          "cpp_wall_ms": 44.28209999605315,
+          "total_ms": 53.827799994905945
+        },
+        {
+          "neuro_ms": 4.6131999988574535,
+          "cpp_core_ms": 0.307606061,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.30230882400000003,
+          "cpp_load_ms": 26.7909,
+          "cpp_wall_ms": 44.70599999331171,
+          "total_ms": 53.958199998305645
+        },
+        {
+          "neuro_ms": 5.048500002885703,
+          "cpp_core_ms": 0.29356,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.350941379,
+          "cpp_load_ms": 26.5836,
+          "cpp_wall_ms": 44.63460000260966,
+          "total_ms": 53.942900005495176
+        },
+        {
+          "neuro_ms": 5.187700000533368,
+          "cpp_core_ms": 0.345286207,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.353689655,
+          "cpp_load_ms": 27.6394,
+          "cpp_wall_ms": 45.063600002322346,
+          "total_ms": 54.5269000067492
+        },
+        {
+          "neuro_ms": 4.927600006340072,
+          "cpp_core_ms": 0.29098285700000004,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.290651429,
+          "cpp_load_ms": 26.6132,
+          "cpp_wall_ms": 44.00029999669641,
+          "total_ms": 53.430500003742054
+        },
+        {
+          "neuro_ms": 5.569900000409689,
+          "cpp_core_ms": 0.28642,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.29224571400000005,
+          "cpp_load_ms": 26.5809,
+          "cpp_wall_ms": 43.85619999811752,
+          "total_ms": 54.71279999619583
+        },
+        {
+          "neuro_ms": 4.92110000050161,
+          "cpp_core_ms": 0.316615625,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.295632353,
+          "cpp_load_ms": 26.5006,
+          "cpp_wall_ms": 44.41159999987576,
+          "total_ms": 54.91670000628801
+        },
+        {
+          "neuro_ms": 5.195000005187467,
+          "cpp_core_ms": 0.29455000000000003,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.295573529,
+          "cpp_load_ms": 26.462,
+          "cpp_wall_ms": 43.999899993650615,
+          "total_ms": 54.189500006032176
+        }
+      ],
+      "stats": {
+        "neuro_ms": {
+          "n": 8,
+          "median": 4.988050004612887,
+          "mean": 5.041212501964765,
+          "min": 4.6131999988574535,
+          "max": 5.569900000409689
+        },
+        "cpp_core_ms": {
+          "n": 8,
+          "median": 0.30107803050000004,
+          "mean": 0.306820953125,
+          "min": 0.28642,
+          "max": 0.345286207
+        },
+        "cpp_graph_ms": {
+          "n": 8,
+          "median": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "cpp_readout_ms": {
+          "n": 8,
+          "median": 0.2989705885,
+          "mean": 0.31191825100000004,
+          "min": 0.290651429,
+          "max": 0.353689655
+        },
+        "cpp_load_ms": {
+          "n": 8,
+          "median": 26.582250000000002,
+          "mean": 26.68535,
+          "min": 26.3122,
+          "max": 27.6394
+        },
+        "cpp_wall_ms": {
+          "n": 8,
+          "median": 44.346849997964455,
+          "mean": 44.369287497829646,
+          "min": 43.85619999811752,
+          "max": 45.063600002322346
+        },
+        "total_ms": {
+          "n": 8,
+          "median": 54.07385000216891,
+          "mean": 54.188162502214254,
+          "min": 53.430500003742054,
+          "max": 54.91670000628801
+        }
+      }
+    },
+    {
+      "query": "doctor work",
+      "expected": "hospital",
+      "mode": "relation:work",
+      "best": "hospital",
+      "cos": 0.989469,
+      "hit": true,
+      "samples": [
+        {
+          "neuro_ms": 5.582599995250348,
+          "cpp_core_ms": 0.288494286,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.290345714,
+          "cpp_load_ms": 26.9229,
+          "cpp_wall_ms": 44.75330000423128,
+          "total_ms": 55.07159999979194
+        },
+        {
+          "neuro_ms": 4.673800001910422,
+          "cpp_core_ms": 0.346327586,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.307372727,
+          "cpp_load_ms": 26.4267,
+          "cpp_wall_ms": 44.34320000291336,
+          "total_ms": 53.82909999752883
+        },
+        {
+          "neuro_ms": 4.630000003089663,
+          "cpp_core_ms": 0.428254167,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.41677916699999995,
+          "cpp_load_ms": 26.7322,
+          "cpp_wall_ms": 45.16910000529606,
+          "total_ms": 54.35150000266731
+        },
+        {
+          "neuro_ms": 5.252100003417581,
+          "cpp_core_ms": 0.302773529,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.301276471,
+          "cpp_load_ms": 27.0327,
+          "cpp_wall_ms": 44.5596999998088,
+          "total_ms": 54.432500000984874
+        },
+        {
+          "neuro_ms": 5.630599996948149,
+          "cpp_core_ms": 0.294494118,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.305454545,
+          "cpp_load_ms": 27.1882,
+          "cpp_wall_ms": 44.97960000298917,
+          "total_ms": 55.14479999692412
+        },
+        {
+          "neuro_ms": 5.080599999928381,
+          "cpp_core_ms": 0.307493939,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.294858824,
+          "cpp_load_ms": 27.4663,
+          "cpp_wall_ms": 45.91010000149254,
+          "total_ms": 56.19759999535745
+        },
+        {
+          "neuro_ms": 5.618399998638779,
+          "cpp_core_ms": 0.302317647,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.303072727,
+          "cpp_load_ms": 27.4821,
+          "cpp_wall_ms": 45.55499999696622,
+          "total_ms": 56.10389999492327
+        },
+        {
+          "neuro_ms": 5.018500000005588,
+          "cpp_core_ms": 0.28041388899999997,
+          "cpp_graph_ms": 0.0,
+          "cpp_readout_ms": 0.34169,
+          "cpp_load_ms": 26.3443,
+          "cpp_wall_ms": 44.20170000230428,
+          "total_ms": 53.568499999528285
+        }
+      ],
+      "stats": {
+        "neuro_ms": {
+          "n": 8,
+          "median": 5.166350001672981,
+          "mean": 5.185824999898614,
+          "min": 4.630000003089663,
+          "max": 5.630599996948149
+        },
+        "cpp_core_ms": {
+          "n": 8,
+          "median": 0.302545588,
+          "mean": 0.318821145125,
+          "min": 0.28041388899999997,
+          "max": 0.428254167
+        },
+        "cpp_graph_ms": {
+          "n": 8,
+          "median": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "cpp_readout_ms": {
+          "n": 8,
+          "median": 0.304263636,
+          "mean": 0.320106271875,
+          "min": 0.290345714,
+          "max": 0.41677916699999995
+        },
+        "cpp_load_ms": {
+          "n": 8,
+          "median": 26.9778,
+          "mean": 26.949424999999998,
+          "min": 26.3443,
+          "max": 27.4821
+        },
+        "cpp_wall_ms": {
+          "n": 8,
+          "median": 44.866450003610225,
+          "mean": 44.93396250200021,
+          "min": 44.20170000230428,
+          "max": 45.91010000149254
+        },
+        "total_ms": {
+          "n": 8,
+          "median": 54.75205000038841,
+          "mean": 54.83743749846326,
+          "min": 53.568499999528285,
+          "max": 56.19759999535745
+        }
+      }
+    }
+  ],
+  "summary": {
+    "median_neuro_ms": 5.166350001672981,
+    "median_cpp_core_ms": 0.302545588,
+    "median_cpp_wall_ms": 44.866450003610225,
+    "all_hits": true,
+    "note": "C++ ядро не включает запуск процесса; wall — включает."
+  }
+}

@@ -1,22 +1,4 @@
-"""
-CPU-native графовое ядро для умножения.
-- Чистый Python + NumPy (без PyTorch, без GPU)
-- Жёсткий граф: узлы = целочисленные операции
-- Эволюция: мутации + турнирный отбор
-- Задача: 4-значное × 4-значное = 8-значное
-
-ИСТОРИЧЕСКАЯ РЕАЛИЗАЦИЯ (эталон-«до»).
-В build_mul_graph() есть известная логическая ошибка в переносах: узлы
-переноса (DIV10) создаются во ВТОРОМ проходе, уже после того как собраны все
-суммы колонок. Поэтому в момент сборки colsum[k] список carries[k] пуст и
-перенос НЕ подключается к следующей колонке. Итог: граф складывает частичные
-произведения без каскада переносов и ошибается практически всегда, а не
-только при сумме в колонке > 99.
-
-Исправленная и быстрая версия — src/cpp/graph_evolve.cpp (каскад замкнут,
-100% точности, ~13 млн примеров/сек). Этот файл оставлен как «до» для
-сравнения в документации (docs/graph_core.md).
-"""
+"""Historical ("before") graph core; fixed version: src/cpp/graph_evolve.cpp."""
 
 import random
 import time
@@ -28,7 +10,6 @@ import numpy as np
 random.seed(42)
 np.random.seed(42)
 
-# ---------- Узел ----------
 NODE_TYPES = ["ADD", "MUL", "MOD10", "DIV10", "COPY"]
 
 @dataclass
@@ -39,7 +20,6 @@ class Node:
     def arity(self):
         return {"ADD": 2, "MUL": 2, "MOD10": 1, "DIV10": 1, "COPY": 1}[self.type]
 
-# ---------- Граф ----------
 @dataclass
 class Graph:
     nodes: List[Node]
@@ -57,9 +37,8 @@ class Graph:
         return sum(len(n.inputs) for n in self.nodes) + len(self.nodes)
 
 
-# ---------- Исполнение ----------
 def execute(graph: Graph, inputs: List[int]) -> List[int]:
-    """inputs: список значений для input_nodes (в порядке input_nodes)."""
+    """inputs: values for input_nodes, in input_nodes order."""
     values = [0] * len(graph.nodes)
     for idx, val in zip(graph.input_nodes, inputs):
         values[idx] = int(val)
@@ -86,9 +65,8 @@ def execute(graph: Graph, inputs: List[int]) -> List[int]:
     return [values[o] for o in graph.output_nodes]
 
 
-# ---------- Данные ----------
 def gen_examples(n: int, digits: int = 4):
-    """Генерирует (inputs, targets). Вход: 2*digits цифр. Выход: 2*digits цифр."""
+    """Random (inputs, targets) pairs of 2*digits little-endian digits."""
     examples = []
     lo = 10 ** (digits - 1)
     hi = 10 ** digits - 1
@@ -103,24 +81,20 @@ def gen_examples(n: int, digits: int = 4):
     return examples
 
 
-# ---------- Структурный граф умножения ----------
+# Carry nodes are built in a second pass, after the column sums, so carries[k]
+# is still None during assembly: no carry reaches the next column and the graph
+# fails almost always. This is the intended "before" baseline.
 def build_mul_graph(digits: int = 4) -> Graph:
-    """
-    Строит граф по алгоритму умножения:
-    - 2*digits входов (a0..a_{d-1}, b0..b_{d-1})
-    - digits^2 узлов MUL (частичные произведения)
-    - 2*digits колонок с переносами
-    - 2*digits выходов
-    """
+    """Schoolbook multiplication graph."""
     nodes = []
     d = digits
     n_inputs = 2 * d
     
-    # 0..n_inputs-1: входы (заглушки, реальные значения приходят извне)
+    # 0..n_inputs-1: input placeholders, values injected by execute
     for _ in range(n_inputs):
         nodes.append(Node("COPY", []))
     
-    # частичные произведения p[i][j] = a_i * b_j
+    # Partial products p[i][j] = a_i * b_j
     partial_idx = {}
     for i in range(d):
         for j in range(d):
@@ -130,13 +104,11 @@ def build_mul_graph(digits: int = 4) -> Graph:
             nodes.append(Node("MUL", [a_idx, b_idx]))
             partial_idx[(i, j)] = idx
     
-    # колонки: column[k] = sum p[i][j] где i+j=k
-    # с учётом переносов
-    carries = [None] * (2 * d)  # carry_in для каждой колонки
+    # column[k] = sum of p[i][j] with i+j=k, plus incoming carry
+    carries = [None] * (2 * d)  # carry_in per column
     column_sums = []
     
     for k in range(2 * d - 1):
-        # собираем частичные произведения для колонки k
         terms = []
         for i in range(d):
             j = k - i
@@ -147,14 +119,12 @@ def build_mul_graph(digits: int = 4) -> Graph:
             column_sums.append(None)
             continue
         
-        # суммируем terms
         cur = terms[0]
         for t in terms[1:]:
             idx = len(nodes)
             nodes.append(Node("ADD", [cur, t]))
             cur = idx
         
-        # добавляем перенос из предыдущей колонки, если есть
         if carries[k] is not None:
             idx = len(nodes)
             nodes.append(Node("ADD", [cur, carries[k]]))
@@ -162,28 +132,24 @@ def build_mul_graph(digits: int = 4) -> Graph:
         
         column_sums.append(cur)
     
-    # извлекаем цифры и переносы
     digit_nodes = [None] * (2 * d)
     for k in range(2 * d - 1):
         if column_sums[k] is None:
             continue
-        # цифра = сумма % 10
         d_idx = len(nodes)
         nodes.append(Node("MOD10", [column_sums[k]]))
         digit_nodes[k] = d_idx
-        # перенос = сумма // 10
         c_idx = len(nodes)
         nodes.append(Node("DIV10", [column_sums[k]]))
         carries[k + 1] = c_idx
     
-    # последняя цифра (старшая) = carry, если есть, иначе 0
+    # Top digit is the last carry, if any
     if carries[2 * d - 1] is not None:
         digit_nodes[2 * d - 1] = carries[2 * d - 1]
     else:
-        # создаём const 0 через COPY от какого-то нуля (упрощённо)
-        digit_nodes[2 * d - 1] = digit_nodes[2 * d - 2]  # fallback
+        # No zero constant node exists: reuse the previous digit.
+        digit_nodes[2 * d - 1] = digit_nodes[2 * d - 2]
     
-    # убираем None из выходов (заменяем на копию нулевого входа)
     output_nodes = []
     for k in range(2 * d):
         if digit_nodes[k] is None:
@@ -197,9 +163,8 @@ def build_mul_graph(digits: int = 4) -> Graph:
     return Graph(nodes=nodes, input_nodes=input_nodes, output_nodes=output_nodes)
 
 
-# ---------- Случайный граф ----------
 def random_graph(digits: int = 4, n_internal: int = 50) -> Graph:
-    """Случайный граф — для «чистой» эволюции без структурного старта."""
+    """Random graph: evolution without a structural seed."""
     n_inputs = 2 * digits
     n_outputs = 2 * digits
     nodes = [Node("COPY", []) for _ in range(n_inputs)]
@@ -207,12 +172,11 @@ def random_graph(digits: int = 4, n_internal: int = 50) -> Graph:
     for _ in range(n_internal):
         t = random.choice(NODE_TYPES)
         arity = {"ADD": 2, "MUL": 2, "MOD10": 1, "DIV10": 1, "COPY": 1}[t]
-        # входы — из уже существующих узлов
+        # Inputs must point at already existing nodes
         avail = list(range(len(nodes)))
         inputs = [random.choice(avail) for _ in range(arity)]
         nodes.append(Node(t, inputs))
     
-    # выходы — случайные узлы
     output_nodes = random.sample(range(n_inputs, len(nodes)), n_outputs) if len(nodes) > n_inputs + n_outputs else list(range(n_inputs, len(nodes)))[:n_outputs]
     while len(output_nodes) < n_outputs:
         output_nodes.append(output_nodes[-1])
@@ -220,22 +184,18 @@ def random_graph(digits: int = 4, n_internal: int = 50) -> Graph:
     return Graph(nodes=nodes, input_nodes=list(range(n_inputs)), output_nodes=output_nodes)
 
 
-# ---------- Мутация ----------
 def mutate(graph: Graph, rate: float = 0.1) -> Graph:
     g = graph.copy()
     n_inputs = len(g.input_nodes)
     
-    for i in range(n_inputs, len(g.nodes)):  # не трогаем входы
+    for i in range(n_inputs, len(g.nodes)):  # inputs are never mutated
         if random.random() < rate:
-            # мутация 1: изменить тип
             if random.random() < 0.3:
                 g.nodes[i].type = random.choice(NODE_TYPES)
                 new_arity = g.nodes[i].arity()
-                # подгоняем число входов
                 while len(g.nodes[i].inputs) < new_arity:
                     g.nodes[i].inputs.append(random.randint(0, len(g.nodes) - 1))
                 g.nodes[i].inputs = g.nodes[i].inputs[:new_arity]
-            # мутация 2: изменить один вход
             elif random.random() < 0.6 and g.nodes[i].inputs:
                 pos = random.randrange(len(g.nodes[i].inputs))
                 g.nodes[i].inputs[pos] = random.randint(0, len(g.nodes) - 1)
@@ -243,7 +203,6 @@ def mutate(graph: Graph, rate: float = 0.1) -> Graph:
     return g
 
 
-# ---------- Fitness ----------
 def fitness(graph: Graph, examples) -> float:
     correct = 0
     total = 0
@@ -259,7 +218,6 @@ def fitness(graph: Graph, examples) -> float:
     return correct / total if total > 0 else 0.0
 
 
-# ---------- Эволюция ----------
 def evolve(pop_size: int, generations: int, examples, digits: int,
            init_fn, mutation_rate: float = 0.1, tournament_size: int = 5):
     population = [init_fn(digits) for _ in range(pop_size)]
@@ -272,7 +230,6 @@ def evolve(pop_size: int, generations: int, examples, digits: int,
     for gen in range(generations):
         new_pop = []
         for _ in range(pop_size):
-            # турнирный отбор
             idxs = random.sample(range(pop_size), tournament_size)
             winner = max(idxs, key=lambda i: fitnesses[i])
             child = mutate(population[winner], rate=mutation_rate)
@@ -292,7 +249,6 @@ def evolve(pop_size: int, generations: int, examples, digits: int,
     return best_graph, best_fit
 
 
-# ---------- Бенчмарк ----------
 def benchmark(graph: Graph, n: int = 1000, digits: int = 4):
     examples = gen_examples(n, digits)
     t0 = time.perf_counter()
@@ -308,7 +264,6 @@ def benchmark(graph: Graph, n: int = 1000, digits: int = 4):
     return correct / total, elapsed, len(examples)
 
 
-# ---------- Main ----------
 def main():
     DIGITS = 4
     N_EXAMPLES = 200
@@ -319,7 +274,6 @@ def main():
     print(f"ГРАФОВОЕ ЯДРО — {DIGITS}-значное умножение")
     print("=" * 60)
     
-    # ---- Тест структурного графа (без эволюции) ----
     print("\n[1] Структурный граф (алгоритм умножения, без эволюции)")
     struct_graph = build_mul_graph(DIGITS)
     print(f"    Узлов: {len(struct_graph.nodes)}, параметров: {struct_graph.size()}")
@@ -327,7 +281,6 @@ def main():
     print(f"    Точность: {acc:.4f}  ({int(acc*n*2*DIGITS)}/{n*2*DIGITS} цифр)")
     print(f"    Время: {t:.3f} сек на {n} примеров = {n/t:.0f} примеров/сек")
     
-    # ---- Эволюция от структурного старта ----
     print("\n[2] Эволюция от структурного старта (мутации в графе)")
     train_examples = gen_examples(N_EXAMPLES, DIGITS)
     t0 = time.time()
@@ -339,14 +292,12 @@ def main():
     print(f"    Время эволюции: {time.time()-t0:.1f} сек")
     print(f"    Лучший fitness: {best_fit:.4f}")
     
-    # ---- Финальный тест ----
     print("\n[3] Финальный бенчмарк лучшего графа на 1000 свежих примерах")
     acc, t, n = benchmark(best_graph, n=1000, digits=DIGITS)
     print(f"    Точность: {acc:.4f}")
     print(f"    Время: {t:.3f} сек на {n} примеров = {n/t:.0f} примеров/сек")
     print(f"    Узлов: {len(best_graph.nodes)}, параметров: {best_graph.size()}")
     
-    # ---- Сравнение ----
     print("\n" + "=" * 60)
     print("СРАВНЕНИЕ")
     print("=" * 60)

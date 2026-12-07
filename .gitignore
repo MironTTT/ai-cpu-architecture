@@ -240,11 +240,27 @@ data/glove/
 results/semantic/*.f32
 results/semantic/*.npy
 
+# --- Этап 8: Text-to-Concept ---
+# Веса линейного слоя и операторов воспроизводятся за ~2.5 с командой
+#     python cli.py --fit
+# В git попадают только метрики (JSON), а не бинарные матрицы.
+results/translate/*.npz
+
+# --- Stage 9: Graph-GPT ---
+# Corpus and float matrices are reproducible from the training command.
+data/graphgpt/corpus.txt
+results/graphgpt/*.f32
+results/graphgpt/model.pt
+
 # --- Результаты экспериментов ---
 # JSON-файлы игнорируются ВЕЗДЕ, кроме папки results/ — там они и живут.
 *.json
 !results/*.json
 !results/**/*.json
+
+# Эфемерные запросы/ответы Text-to-Concept: пересоздаются каждым запуском.
+results/translate/query.json
+results/translate/cpp_result.json
 
 # --- Сборка C++ ---
 *.exe

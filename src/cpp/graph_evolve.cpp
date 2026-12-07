@@ -1,22 +1,6 @@
-// ============================================================================
-//  graph_evolve.cpp
-//  «Графовое ядро» (CPU-native AI): умножение на разреженном графе операций.
-//
-//  Идея: интеллект — это структура вычислений, а не количество весов.
-//  Узлы графа — элементарные целочисленные операции, рёбра — поток данных.
-//  Такой граф целиком помещается в L1/L2 и не требует ни GPU, ни матричных
-//  умножений: только ветвления, сложение, умножение и извлечение цифр.
-//
-//  Задача: 4-значное × 4-значное = 8-значное (например 1234 * 5678).
-//  Решение: честное умножение в столбик с ПОЛНЫМ каскадом переносов
-//  (decimal ripple-carry adder).
-//
-//  Требования: C++17, только целочисленная арифметика (int32/int64),
-//  никаких сторонних библиотек, никаких float в вычислительном ядре.
-//
-//  Сборка (MSVC):  cl /std:c++17 /O2 /utf-8 graph_evolve.cpp
-//  Сборка (GCC):   g++ -std=c++17 -O2 -march=native graph_evolve.cpp -o graph_evolve
-// ============================================================================
+// CPU-native graph-of-operations core: int, float and vector executors.
+// Sparse graphs fit in L1/L2; only Graph-GPT uses dense 512x512 matrices.
+// C++17, MSVC: cl /std:c++17 /O2 /utf-8 graph_evolve.cpp
 
 #if defined(_WIN32)
 #  define NOMINMAX
@@ -26,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -38,60 +23,57 @@
 #include <iomanip>
 #include <random>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
-// ============================================================================
-//  1. Операции
-// ============================================================================
+// ==== 1. Ops ====
 
-// Минимальный и полный набор примитивов. Всё остальное (умножение, деление,
-// извлечение цифры, перенос) собирается из них.
+// Minimal primitive set; multiply/divide/digit/carry are built from these.
 enum class Op : uint8_t {
-    Input = 0,   // входной узел: значение подаётся извне
+    Input = 0,   // value supplied from outside
     Add,         // in[0] + in[1]
     Mul,         // in[0] * in[1]
-    Mod10,       // in[0] % 10   — младшая десятичная цифра
-    Div10,       // in[0] / 10   — перенос в следующую колонку
+    Mod10,       // in[0] % 10 — least significant decimal digit
+    Div10,       // in[0] / 10 — carry into the next column
     Copy,        // in[0]
-    Const,       // константа: значение лежит в in[0] (arity = 0)
-    // --- логический базис ---------------------------------------------------
-    // Для графов, структура которых найдена дифференцируемым обучением
-    // (см. src/python/diffgraph). Значения — биты 0/1, поэтому побитовые
-    // операции совпадают с булевыми.
+    Const,       // value stored in in[0] (arity = 0)
+    // --- boolean basis ---
+    // Graphs discovered by differentiable training (src/python/diffgraph).
+    // Values are bits 0/1, so bitwise ops equal boolean ops.
     And,         // in[0] & in[1]
     Or,          // in[0] | in[1]
     Xor,         // in[0] ^ in[1]
-    Nand,        // 1 - (in[0] & in[1])   — NOT AND для битов 0/1
-    // --- вероятностный базис ------------------------------------------------
-    // Те же узлы, но значения — не биты, а вероятности из [0, 1]. Такие графы
-    // исполняются на float (см. executeFloatInto). Жёсткие операции в этом
-    // режиме считаются своими полиномиальными формами: на битах они дают
-    // ровно булев результат, а между 0 и 1 — гладкое продолжение.
-    SoftAnd,     // a * b                  — произведение вероятностей
-    SoftOr,      // a + b - a*b            — дизъюнкция вероятностей
-    SoftXor,     // a + b - 2*a*b          — «одно из двух»
-    SoftNot,     // 1 - a                  — дополнение вероятности
-    Avg,         // (a + b) / 2            — среднее, остаётся в [0, 1]
-    Threshold,   // a >= thr ? 1 : 0       — порог, единственная разрывная операция
-    // --- базис концепт-пространства -----------------------------------------
-    // Значение узла — не одно число, а вектор длины `width` (см.
-    // executeConceptInto). Все операции поэлементные и замкнуты на [-1, 1].
-    // Это ±1-алгебра: концепт — направление в пространстве, связывание —
-    // произведение векторов, отрицание — смена знака.
-    Bind,        // a * b                  — связать концепты (аналог SOFT_AND)
-    Blend,       // (a + b) / 2            — смешать (аналог AVG)
-    Neg,         // -a                     — противоположный концепт
-    Gate,        // a >= thr ? +1 : -1     — знак (аналог THRESHOLD)
-    // --- аффинный базис (этап 7) --------------------------------------------
-    // Нужен там, где ответ — не «развязать роль», а вычислить разность:
-    // аналогия «король − мужчина + женщина = королева». В ±1-алгебре этапа 6
-    // хватало BIND/BLEND/NEG, но `BLEND` делит на два, и `A − B + C` из него
-    // собирается только с коэффициентами 0.5, то есть асимметрично. `PLUS` и
-    // `MINUS` — честное сложение и вычитание векторов; в целочисленном базисе
-    // (ADD/MUL) их не выразить: там значения — биты, а не числа.
+    Nand,        // 1 - (in[0] & in[1]) — NOT AND for bits 0/1
+    // --- probabilistic basis ---
+    // Same nodes, but values are probabilities in [0,1]; such graphs run on
+    // float (executeFloatInto). Hard ops use their polynomial forms: exact on
+    // bits, smooth continuation in between.
+    SoftAnd,     // a * b                  — probability product
+    SoftOr,      // a + b - a*b            — probability disjunction
+    SoftXor,     // a + b - 2*a*b          — "one of two"
+    SoftNot,     // 1 - a                  — probability complement
+    Avg,         // (a + b) / 2            — mean, stays in [0,1]
+    Threshold,   // a >= thr ? 1 : 0       — only discontinuous op
+    // --- concept-space basis ---
+    // Node value is a vector of length `width` (executeConceptInto). All ops are
+    // elementwise and closed on [-1,1]: concept = direction, bind = vector
+    // product, neg = sign flip.
+    Bind,        // a * b                  — bind concepts (SOFT_AND analogue)
+    Blend,       // (a + b) / 2            — blend (AVG analogue)
+    Neg,         // -a                     — opposite concept
+    Gate,        // a >= thr ? +1 : -1     — sign (THRESHOLD analogue)
+    // --- affine basis (stage 7) ---
+    // For answers that are a difference, not role unbinding (king - man + woman
+    // = queen). BIND/BLEND/NEG nearly suffice, but BLEND halves, so A - B + C
+    // comes out asymmetric. Plus/Minus are true vector add/sub; they cannot be
+    // expressed in ADD/MUL, where values are bits rather than numbers.
     Plus,        // a + b
     Minus,       // a - b
+    // --- Graph-GPT basis (stage 9) ---
+    Mat,         // dst = M * a; matrix id is stored in in[1]
+    Bias,        // dst = a + b_vec; vector id is stored in in[1]
+    Tanh,        // dst = tanh(a)
     OpCount
 };
 
@@ -120,11 +102,14 @@ inline const char* opName(Op op) noexcept {
         case Op::Gate:      return "GATE";
         case Op::Plus:      return "PLUS";
         case Op::Minus:     return "MINUS";
+        case Op::Mat:       return "MAT";
+        case Op::Bias:      return "BIAS";
+        case Op::Tanh:      return "TANH";
         default:        return "?";
     }
 }
 
-// Сколько входных слотов использует операция.
+// Number of input slots used by the op.
 inline uint8_t arityOf(Op op) noexcept {
     switch (op) {
         case Op::Add:
@@ -147,13 +132,16 @@ inline uint8_t arityOf(Op op) noexcept {
         case Op::SoftNot:
         case Op::Neg:
         case Op::Gate:
-        case Op::Threshold: return 1;
+        case Op::Threshold:
+        case Op::Mat:
+        case Op::Bias:
+        case Op::Tanh: return 1;
         default:        return 0;   // Input, Const
     }
 }
 
-// Требует ли операция значения на float. Если в графе есть хоть один такой
-// узел, весь граф обязан считаться на float: значения уже не биты.
+// True if the op needs float values. One such node forces the whole graph to
+// run in float mode: values are no longer bits.
 inline bool isSoftOp(Op op) noexcept {
     switch (op) {
         case Op::SoftAnd:
@@ -167,14 +155,16 @@ inline bool isSoftOp(Op op) noexcept {
         case Op::Neg:
         case Op::Gate:
         case Op::Plus:
-        case Op::Minus:     return true;
+        case Op::Minus:
+        case Op::Mat:
+        case Op::Bias:
+        case Op::Tanh:      return true;
         default:            return false;
     }
 }
 
-// Концепт-операции считаются не по одному числу, а по вектору: их исполняет
-// executeConceptInto, и наличие хотя бы одной такой операции включает
-// концепт-режим графа.
+// Concept ops work on a vector rather than a scalar; they are executed by
+// executeConceptInto, and one such op enables concept mode.
 inline bool isConceptOp(Op op) noexcept {
     switch (op) {
         case Op::Bind:
@@ -182,12 +172,15 @@ inline bool isConceptOp(Op op) noexcept {
         case Op::Neg:
         case Op::Gate:
         case Op::Plus:
-        case Op::Minus: return true;
+        case Op::Minus:
+        case Op::Mat:
+        case Op::Bias:
+        case Op::Tanh: return true;
         default:        return false;
     }
 }
 
-// Обратное отображение: имя -> операция. Нужно загрузчику JSON-графов.
+// Name -> op; used by the JSON graph loader.
 inline bool opFromName(const std::string& name, Op& out) noexcept {
     static const struct { const char* name; Op op; } kTable[] = {
         {"INPUT", Op::Input}, {"IN", Op::Input}, {"CONST", Op::Const},
@@ -201,6 +194,7 @@ inline bool opFromName(const std::string& name, Op& out) noexcept {
         {"BIND", Op::Bind},        {"BLEND", Op::Blend},
         {"NEG", Op::Neg},          {"GATE", Op::Gate},
         {"PLUS", Op::Plus},        {"MINUS", Op::Minus},
+        {"MAT", Op::Mat},          {"BIAS", Op::Bias},       {"TANH", Op::Tanh},
     };
     for (const auto& e : kTable) {
         if (name == e.name) { out = e.op; return true; }
@@ -208,40 +202,36 @@ inline bool opFromName(const std::string& name, Op& out) noexcept {
     return false;
 }
 
-// Терминальные операции ничего не читают: это листья графа.
+// Terminal ops read nothing: graph leaves.
 inline bool isLeafOp(Op op) noexcept {
     return op == Op::Input || op == Op::Const;
 }
 
-// ============================================================================
-//  2. Узел и граф
-// ============================================================================
+// ==== 2. Node and graph ====
 
-// Узел: тип операции + массив индексов входов.
-// Ровно 12 байт, trivially copyable — граф можно копировать, мутировать и
-// скрещивать целыми блоками памяти без единой аллокации на узел.
+// Node: op + input indices. Trivially copyable, so graphs can be copied,
+// mutated, and crossed as flat memory blocks with no per-node allocation.
 struct Node {
-    Op      op    = Op::Const;   // тип операции
-    uint8_t arity = 0;           // сколько слотов in[] реально используется
-    int32_t in[2] = {0, 0};      // индексы входных узлов (для Const: in[0] = значение)
-    float   thr   = 0.5f;        // порог для Op::Threshold, для остальных не значит ничего
+    Op      op    = Op::Const;   // op kind
+    uint8_t arity = 0;           // input slots actually used
+    int32_t in[2] = {0, 0};      // input node indices (Const: in[0] = value)
+    float   thr   = 0.5f;        // Threshold cutoff; unused by other ops
 };
 
 static_assert(sizeof(Node) <= 16, "Node должен оставаться компактным для кэша");
 
-// Граф: массив узлов + массив входов + массив выходов.
+// Graph: nodes + input list + output list.
 //
-// ИНВАРИАНТ ИСПОЛНЕНИЯ: все рёбра указывают строго назад (in[k] < i).
-// Это топологический порядок, он даёт линейный проход по узлам без рекурсии,
-// без проверок и без ветвлений на поиск «а посчитан ли уже вход».
-// Инвариант поддерживается методами repair() / mutate() / crossover().
+// EXECUTION INVARIANT: every edge points strictly backwards (in[k] < i). This
+// topological order gives one linear pass with no recursion and no "already
+// computed?" checks. Maintained by repair() / mutate() / crossover().
 class Graph {
 public:
-    std::vector<Node>    nodes;    // узлы в порядке исполнения
-    std::vector<int32_t> inputs;   // индексы узлов Op::Input, в порядке подачи значений
-    std::vector<int32_t> outputs;  // индексы узлов, чьи значения образуют ответ
+    std::vector<Node>    nodes;    // nodes in execution order
+    std::vector<int32_t> inputs;   // Op::Input node indices, in feed order
+    std::vector<int32_t> outputs;  // node indices whose values form the answer
 
-    // ---------- сборка ----------
+    // ---- construction ----
     int32_t addNode(Op op, int32_t a = 0, int32_t b = 0) {
         Node n;
         n.op    = op;
@@ -262,7 +252,7 @@ public:
         return addNode(Op::Const, value, 0);
     }
 
-    // ---------- метрики ----------
+    // ---- metrics ----
     size_t nodeCount() const noexcept { return nodes.size(); }
 
     size_t edgeCount() const noexcept {
@@ -271,7 +261,7 @@ public:
         return e;
     }
 
-    // «Параметры» графа в терминах Python-версии: узлы + рёбра.
+    // Graph "parameters" in the Python version's terms: nodes + edges.
     size_t paramCount() const noexcept { return nodeCount() + edgeCount(); }
 
     bool empty() const noexcept { return nodes.empty(); }
@@ -282,7 +272,7 @@ public:
         outputs.clear();
     }
 
-    // ---------- валидация ----------
+    // ---- validation ----
     bool isValidDag() const noexcept {
         const int32_t n = static_cast<int32_t>(nodes.size());
         for (int32_t i = 0; i < n; ++i) {
@@ -297,7 +287,7 @@ public:
         return true;
     }
 
-    // Гарантирует, что узел 0 — это Const 0, сдвигая все индексы на единицу.
+    // Makes node 0 be Const 0, shifting every index by one.
     void ensureZeroAtFront() {
         if (!nodes.empty() && nodes[0].op == Op::Const && nodes[0].in[0] == 0) return;
 
@@ -317,9 +307,9 @@ public:
         nodes.insert(nodes.begin(), zero);
     }
 
-    // Починка после мутаций/скрещивания: восстанавливает инвариант «рёбра
-    // смотрят строго назад». Битые рёбра подключаются к константе 0, а не
-    // отбрасываются — так структура графа сохраняется для дальнейшей эволюции.
+    // Restores the "edges point strictly backwards" invariant after mutation or
+    // crossover. Broken edges are rewired to Const 0, not dropped, so the
+    // structure survives for further evolution.
     void repair() {
         for (Node& n : nodes) n.arity = arityOf(n.op);
 
@@ -346,15 +336,12 @@ public:
     }
 };
 
-// ============================================================================
-//  3. Исполнение
-// ============================================================================
+// ==== 3. Execution ====
 
-// Быстрый путь: ни одной аллокации, ни одной проверки границ.
-// values — рабочий буфер длиной nodes.size(), переиспользуется между вызовами.
-//
-// memset нужен ровно для одного: гарантировать 0 в тех слотах, которые ещё не
-// посчитаны (на случай графа, отремонтированного в Const 0 в конце массива).
+// Fast path: no allocation, no bounds checks. values is a caller-owned scratch
+// buffer of nodes.size(), reused across calls.
+// memset is needed only to zero slots not yet computed (an edge repaired to
+// Const 0 may point at a node later in the array).
 inline void executeInto(const Graph& g,
                         const int32_t* __restrict in, size_t nIn,
                         int32_t* __restrict out,
@@ -364,20 +351,20 @@ inline void executeInto(const Graph& g,
 
     std::memset(values, 0, n * sizeof(int32_t));
 
-    // 1) подать входные значения
+    // 1) feed input values
     const size_t ni = std::min(nIn, g.inputs.size());
     for (size_t i = 0; i < ni; ++i) values[g.inputs[i]] = in[i];
 
-    // 2) линейный проход по узлам (топологический порядок гарантирован)
+    // 2) linear pass; topological order is guaranteed
     for (size_t i = 0; i < n; ++i) {
         const Node& nd = nodes[i];
         switch (nd.op) {
             case Op::Input:
-                break;                                  // значение уже записано
+                break;                                  // value already written
             case Op::Add:
                 values[i] = static_cast<int32_t>(
                     static_cast<uint32_t>(values[nd.in[0]]) +
-                    static_cast<uint32_t>(values[nd.in[1]]));   // без UB на переполнении
+                    static_cast<uint32_t>(values[nd.in[1]]));   // wrap, no UB
                 break;
             case Op::Mul:
                 values[i] = static_cast<int32_t>(
@@ -406,35 +393,30 @@ inline void executeInto(const Graph& g,
                 values[i] = values[nd.in[0]] ^ values[nd.in[1]];
                 break;
             case Op::Nand:
-                // NOT (a AND b). Для битов 0/1 результат тоже 0/1.
+                // NOT (a AND b); for bits 0/1 the result is 0/1 too.
                 values[i] = 1 - (values[nd.in[0]] & values[nd.in[1]]);
                 break;
-            // Вероятностные операции сюда не попадают: загрузчик помечает такой
-            // граф как float-граф, и его исполняет executeFloatInto. Если узел
-            // всё же оказался здесь, лучше получить 0 и явную ошибку, чем
-            // молча неверный ответ.
+            // Soft ops never reach here: the loader marks such graphs as float
+            // and executeFloatInto runs them. A stray node yields 0 instead of
+            // a silently wrong value.
             default:
                 values[i] = 0;
                 break;
         }
     }
 
-    // 3) снять выходы
+    // 3) read outputs
     for (size_t i = 0; i < g.outputs.size(); ++i) out[i] = values[g.outputs[i]];
 }
 
-// ----------------------------------------------------------------------------
-//  Исполнение на float: для графов с вероятностными узлами
-// ----------------------------------------------------------------------------
+// ==== float execution: graphs with probabilistic nodes ====
 //
-// Почему отдельная функция, а не флаг в executeInto: целочисленный путь —
-// самый горячий код проекта (десятки миллионов примеров в секунду), и любое
-// дополнительное ветвление в нём стоит скорости. Мягкие графы считаются
-// отдельной веткой, которая на скорость жёстких не влияет.
+// Separate function rather than a flag in executeInto: the integer path is the
+// hottest code here (tens of millions of examples/s) and any extra branch costs
+// throughput, while soft graphs take this branch only.
 //
-// Жёсткие операции здесь считаются полиномиальными формами (a*b, a+b-a*b,
-// a+b-2ab, 1-ab). На битах они дают ровно булев результат — это проверено
-// побитовой сверкой, — а на числах из [0, 1] дают гладкое продолжение.
+// Hard ops use polynomial forms (a*b, a+b-a*b, a+b-2ab, 1-ab): bit-identical to
+// the boolean result on bits (verified by bitwise diff), smooth on [0,1].
 inline void executeFloatInto(const Graph& g,
                         const float* __restrict in, size_t nIn,
                         float* __restrict out,
@@ -476,37 +458,42 @@ inline void executeFloatInto(const Graph& g,
     for (size_t i = 0; i < g.outputs.size(); ++i) out[i] = values[g.outputs[i]];
 }
 
-// ----------------------------------------------------------------------------
-//  Исполнение на векторах: концепт-граф
-// ----------------------------------------------------------------------------
+// ==== vector execution: concept graphs ====
 //
-// Значение слота — `width` чисел подряд в буфере values. Входной канал k
-// занимает values[k*width .. k*width+width-1], узел j — следующий свободный
-// блок. Все операции поэлементные, поэтому цикл по компонентам — внутренний:
-// он читает два вектора подряд и пишет третий, то есть один узел — это
-// `width` независимых умножений на непрерывной памяти. Именно из-за этой
-// непрерывности концепт-граф и быстрый: нет ни матриц, ни сборки мусора.
+// A slot is `width` consecutive floats in values: input channel k occupies
+// values[k*width .. k*width+width), node j the next free block. All ops are
+// elementwise, so the component loop is innermost and one node is `width`
+// independent operations over contiguous memory - the reason concept graphs
+// are fast: no matrices, no allocation.
 //
-// Выход считает отдельная функция conceptReadout: не значение узла, а его
-// сходство с каналом запроса.
+// External parameters for MAT/BIAS. Matrices are stored row-major as
+// [out][in], so each output component is a contiguous dot product.
+struct ParamStore {
+    std::vector<std::vector<float>> matrices;
+    std::vector<std::vector<float>> vectors;
+};
+
+// Readout is a separate function, conceptReadout: similarity to the query
+// channel, not the raw node value.
 inline void executeConceptInto(const Graph& g, size_t width,
                                const float* __restrict in,
-                               float* __restrict values) noexcept {
+                               float* __restrict values,
+                               const ParamStore* params = nullptr) noexcept {
     const Node* __restrict nodes = g.nodes.data();
     const size_t n = g.nodes.size();
     const size_t total = n * width;
 
     std::memset(values, 0, total * sizeof(float));
 
-    // 1) входы: канал k -> узел g.inputs[k]
+    // 1) inputs: channel k -> node g.inputs[k]
     for (size_t k = 0; k < g.inputs.size(); ++k) {
         const float* src = in + k * width;
         float* dst = values + static_cast<size_t>(g.inputs[k]) * width;
         std::memcpy(dst, src, width * sizeof(float));
     }
 
-    // 2) узлы: каждая компонента независима, поэтому внутренний цикл
-    //    векторизуется компилятором без единой ветки на элемент.
+    // 2) nodes: components are independent, so the inner loop vectorizes
+    //    with no per-element branch.
     for (size_t i = 0; i < n; ++i) {
         const Node& nd = nodes[i];
         if (nd.op == Op::Input) continue;
@@ -535,9 +522,43 @@ inline void executeConceptInto(const Graph& g, size_t width,
             case Op::Minus:
                 for (size_t j = 0; j < width; ++j) dst[j] = a[j] - b[j];
                 break;
-            // Жёсткие и вероятностные операции тоже определены поэлементно:
-            // это позволяет смешивать базисы в одном графе (например, BIND и
-            // AVG) и не заводить второй загрузчик.
+            case Op::Mat: {
+                const int id = nd.in[1];
+                if (params && id >= 0 && static_cast<size_t>(id) < params->matrices.size()) {
+                    const float* M = params->matrices[static_cast<size_t>(id)].data();
+                    for (size_t j = 0; j < width; ++j) {
+                        const float* row = M + j * width;
+                        float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+                        size_t k = 0;
+                        for (; k + 4 <= width; k += 4) {
+                            s0 += row[k]     * a[k];
+                            s1 += row[k + 1] * a[k + 1];
+                            s2 += row[k + 2] * a[k + 2];
+                            s3 += row[k + 3] * a[k + 3];
+                        }
+                        for (; k < width; ++k) s0 += row[k] * a[k];
+                        dst[j] = (s0 + s1) + (s2 + s3);
+                    }
+                } else {
+                    for (size_t j = 0; j < width; ++j) dst[j] = 0.0f;
+                }
+                break;
+            }
+            case Op::Bias: {
+                const int id = nd.in[1];
+                if (params && id >= 0 && static_cast<size_t>(id) < params->vectors.size()) {
+                    const float* v = params->vectors[static_cast<size_t>(id)].data();
+                    for (size_t j = 0; j < width; ++j) dst[j] = a[j] + v[j];
+                } else {
+                    for (size_t j = 0; j < width; ++j) dst[j] = a[j];
+                }
+                break;
+            }
+            case Op::Tanh:
+                for (size_t j = 0; j < width; ++j) dst[j] = std::tanh(a[j]);
+                break;
+            // Hard and probabilistic ops are elementwise too, so bases can be
+            // mixed in one graph (e.g. BIND with AVG) without a second loader.
             case Op::Copy:    for (size_t j = 0; j < width; ++j) dst[j] = a[j]; break;
             case Op::SoftNot: for (size_t j = 0; j < width; ++j) dst[j] = 1.0f - a[j]; break;
             case Op::Avg:     for (size_t j = 0; j < width; ++j) dst[j] = 0.5f * (a[j] + b[j]); break;
@@ -552,17 +573,17 @@ inline void executeConceptInto(const Graph& g, size_t width,
                 for (size_t j = 0; j < width; ++j) dst[j] = (a[j] >= nd.thr) ? 1.0f : 0.0f;
                 break;
             default:
-                // Операции над цифрами в концепт-графе смысла не имеют.
+                // Digit ops are meaningless in a concept graph.
                 for (size_t j = 0; j < width; ++j) dst[j] = 0.0f;
                 break;
         }
     }
 }
 
-// Сходство выходного вектора с вектором запроса. Ровно та же формула, что в
-// Python (csexport.readout): среднее поэлементного произведения, обрезанное
-// в [0, 1]. Обрезка нужна потому, что для ортогональных концептов среднее
-// равно нулю лишь приблизительно: на конечной ширине остаётся шум 1/width.
+// Output/query similarity. Same formula as Python (csexport.readout): mean
+// elementwise product clamped to [0,1]. Clamping matters because orthogonal
+// concepts average to zero only approximately; finite width leaves ~1/width
+// noise.
 inline float conceptReadout(const float* __restrict out_ch,
                             const float* __restrict query,
                             size_t width) noexcept {
@@ -572,7 +593,7 @@ inline float conceptReadout(const float* __restrict out_ch,
     return (acc < 0.0f) ? 0.0f : ((acc > 1.0f) ? 1.0f : acc);
 }
 
-// Публичный API из ТЗ: execute(graph, inputs) -> outputs.
+// Public API: execute(graph, inputs) -> outputs.
 std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {
     std::vector<int32_t> values(g.nodes.size(), 0);
     std::vector<int32_t> out(g.outputs.size(), 0);
@@ -580,42 +601,29 @@ std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs)
     return out;
 }
 
-// ============================================================================
-//  4. Структурный граф умножения (каскадный десятичный сумматор)
-// ============================================================================
+// ==== 4. Structural multiply graph (cascaded decimal adder) ====
 //
-//  Вход:  a0..a_{d-1}, b0..b_{d-1}    (младшие разряды первыми)
-//  Выход: r0..r_{2d-1}
+//  Inputs: a0..a_{d-1}, b0..b_{d-1}     (least significant first)
+//  Outputs: r0..r_{2d-1}
 //
-//      p[i][j]   = a_i * b_j                  — d² частичных произведений
-//      colsum[k] = Σ p[i][j] по i + j == k    — «колонка» умножения в столбик
+//      p[i][j]   = a_i * b_j                  - d^2 partial products
+//      colsum[k] = sum of p[i][j] with i+j==k - one long-multiplication column
 //
-//  Каскад (это и есть ripple-carry):
+//  Cascade (this is the ripple carry):
 //      s_k     = colsum[k] + carry_{k-1}
 //      digit_k = s_k % 10
 //      carry_k = s_k / 10
 //
-//  КЛЮЧЕВОЙ МОМЕНТ, из-за которого ломалась Python-версия:
-//  carry_k — это ЦЕЛОЕ число, а не одна цифра. Для 4×4 максимум colsum = 324,
-//  поэтому перенос доходит до ~35. Python-код считал узел переноса, но строил
-//  его во ВТОРОМ проходе — уже после того, как все суммы колонок были собраны.
-//  В момент сборки colsum[k] список carries[k] был пуст, поэтому перенос НЕ
-//  подключался к следующей колонке вообще: получалась сумма частичных
-//  произведений без переносов. Ошибка проявлялась при s_k >= 10 (то есть
-//  практически всегда), а не только при s_k > 99.
-//
-//  Здесь перенос — обычный узел Div10, и он явно подаётся на вход суммы
-//  следующей колонки. Каскад замкнут, поэтому s_k любого размера (100, 324,
-//  1000) обрабатывается корректно: деление на 10 и остаток дают верную цифру
-//  и верный перенос.
-// ============================================================================
+//  carry_k is an INTEGER, not a digit: for 4x4 colsum peaks at 324, so the carry
+//  reaches ~35. The carry node is built in the same pass and fed into the next
+//  column, so the cascade is closed and any s_k (100, 324, 1000) is exact.
 
 struct MulGraph {
     Graph   graph;
-    int32_t overflowCarry = -1;   // перенос из последней колонки (для 4×4 всегда 0)
+    int32_t overflowCarry = -1;   // carry out of the last column (always 0 at 4x4)
 };
 
-// Сбалансированное дерево сложений: меньше глубина зависимости — больше ILP.
+// Balanced add tree: lower dependency depth, more ILP.
 static int32_t addTree(Graph& g, const std::vector<int32_t>& terms) {
     if (terms.empty()) return -1;
     if (terms.size() == 1) return terms[0];
@@ -643,13 +651,13 @@ static MulGraph buildMulGraph(int digits) {
 
     g.nodes.reserve(static_cast<size_t>(2 * d + d * d + 2 * nCols + nCols));
 
-    // --- входы: a0..a_{d-1}, затем b0..b_{d-1} ---
+    // --- inputs: a0..a_{d-1}, then b0..b_{d-1} ---
     std::vector<int32_t> a(static_cast<size_t>(d));
     std::vector<int32_t> b(static_cast<size_t>(d));
     for (int i = 0; i < d; ++i) a[static_cast<size_t>(i)] = g.addInput();
     for (int j = 0; j < d; ++j) b[static_cast<size_t>(j)] = g.addInput();
 
-    // --- частичные произведения p[i][j] = a_i * b_j ---
+    // --- partial products p[i][j] = a_i * b_j ---
     std::vector<int32_t> p(static_cast<size_t>(d) * static_cast<size_t>(d), -1);
     for (int i = 0; i < d; ++i) {
         for (int j = 0; j < d; ++j) {
@@ -658,14 +666,14 @@ static MulGraph buildMulGraph(int digits) {
         }
     }
 
-    // --- каскадный сумматор по колонкам ---
+    // --- per-column cascade adder ---
     std::vector<int32_t> digitIdx(static_cast<size_t>(nCols), -1);
     std::vector<int32_t> terms;
     terms.reserve(static_cast<size_t>(d));
 
-    int32_t carry  = -1;   // carry_{k-1}; -1 = переноса нет
+    int32_t carry  = -1;   // carry_{k-1}; -1 = none
     for (int k = 0; k < nCols; ++k) {
-        // 1. частичные произведения колонки k
+        // 1. partial products of column k
         terms.clear();
         for (int i = 0; i < d; ++i) {
             const int j = k - i;
@@ -674,7 +682,7 @@ static MulGraph buildMulGraph(int digits) {
             }
         }
 
-        // 2. сумма колонки (дерево, а не цепочка)
+        // 2. column sum (tree, not a chain)
         bool hasSum = false;
         int32_t sum = -1;
         if (!terms.empty()) {
@@ -682,16 +690,16 @@ static MulGraph buildMulGraph(int digits) {
             hasSum = true;
         }
 
-        // 3. ПЕРЕНОС ИЗ ПРЕДЫДУЩЕЙ КОЛОНКИ — то, чего не было в Python
+        // 3. carry from the previous column
         if (carry >= 0) {
             sum    = hasSum ? g.addNode(Op::Add, sum, carry) : carry;
             hasSum = true;
         }
 
-        // 4. колонка без слагаемых и без переноса — это ноль
+        // 4. a column with no terms and no carry is zero
         if (!hasSum) sum = g.addConst(0);
 
-        // 5. цифра = s_k % 10, новый перенос = s_k / 10
+        // 5. digit = s_k % 10, new carry = s_k / 10
         digitIdx[static_cast<size_t>(k)] = g.addNode(Op::Mod10, sum);
         carry = g.addNode(Op::Div10, sum);
     }
@@ -701,16 +709,14 @@ static MulGraph buildMulGraph(int digits) {
     return res;
 }
 
-// ============================================================================
-//  5. Данные и бенчмарк
-// ============================================================================
+// ==== 5. Data and benchmark ====
 
 struct Dataset {
     int      digits = 4;
     size_t   n      = 0;
     std::vector<int32_t> inputs;   // n * 2*digits
     std::vector<int32_t> targets;  // n * 2*digits
-    std::vector<int32_t> a, b;     // исходные числа (для отчёта)
+    std::vector<int32_t> a, b;     // source numbers (for reporting)
 
     const int32_t* in(size_t e) const noexcept {
         return inputs.data() + e * static_cast<size_t>(2 * digits);
@@ -720,7 +726,7 @@ struct Dataset {
     }
 };
 
-// 10^e. int64 обязателен: для 9-значных множителей нужен 10^17.
+// 10^e. int64 required: 9-digit operands need up to 10^17.
 static int64_t ipow10(int e) {
     int64_t r = 1;
     while (e-- > 0) r *= 10;
@@ -772,7 +778,7 @@ struct BenchStats {
     size_t examples      = 0;
     size_t correctDigits = 0;
     size_t totalDigits   = 0;
-    size_t correctWhole  = 0;   // примеров, где верны ВСЕ цифры
+    size_t correctWhole  = 0;   // examples with every digit correct
     double accuracyDigits  = 0.0;
     double accuracyWhole   = 0.0;
     double seconds         = 0.0;
@@ -790,7 +796,7 @@ static BenchStats runBenchmark(const Graph& g, const Dataset& ds, double minSeco
     std::vector<int32_t> out(g.outputs.size(), 0);
     const int cols = 2 * ds.digits;
 
-    // --- точность: один честный проход по всем примерам ---
+    // --- accuracy: one full pass over all examples ---
     for (size_t e = 0; e < ds.n; ++e) {
         executeInto(g, ds.in(e), static_cast<size_t>(2 * ds.digits),
                     out.data(), values.data());
@@ -806,7 +812,7 @@ static BenchStats runBenchmark(const Graph& g, const Dataset& ds, double minSeco
         if (whole) ++st.correctWhole;
     }
 
-    // --- скорость: повторяем батч, пока не наберём окно измерения ---
+    // --- throughput: repeat the batch until the timing window elapses ---
     for (int warm = 0; warm < 3; ++warm) {
         for (size_t e = 0; e < ds.n; ++e) {
             executeInto(g, ds.in(e), static_cast<size_t>(2 * ds.digits),
@@ -838,7 +844,7 @@ static BenchStats runBenchmark(const Graph& g, const Dataset& ds, double minSeco
     return st;
 }
 
-// Диагностика каскада: какие суммы и переносы реально возникают.
+// Cascade diagnostics: which column sums and carries actually occur.
 struct CascadeInfo {
     int32_t maxColumnSum = 0;
     int32_t maxCarry     = 0;
@@ -870,9 +876,7 @@ static CascadeInfo analyzeCascade(const Dataset& ds) {
     return info;
 }
 
-// ============================================================================
-//  6. Готовность к эволюции: мутации и скрещивание
-// ============================================================================
+// ==== 6. Evolution operators: mutation and crossover ====
 
 struct Rng {
     std::mt19937_64 gen;
@@ -885,15 +889,15 @@ struct Rng {
     }
 };
 
-// Случайный граф — стартовая точка для «чистой» эволюции, без структурного
-// знания о задаче. Никакой арифметики в нём нет: это просто шум из операций.
+// Random graph as a start point for pure evolution, with no structural knowledge
+// of the task: just noise assembled from ops.
 static Graph buildRandomGraph(int digits, int internalNodes, uint64_t seed) {
     static const Op kOps[] = {Op::Add, Op::Mul, Op::Mod10, Op::Div10, Op::Copy};
     constexpr int kNumOps = static_cast<int>(sizeof(kOps) / sizeof(kOps[0]));
 
     Graph g;
-    g.addConst(0);                                     // узел 0 — гарантированный ноль
-    for (int i = 0; i < 2 * digits; ++i) g.addInput(); // входы
+    g.addConst(0);                                     // node 0 = guaranteed zero
+    for (int i = 0; i < 2 * digits; ++i) g.addInput(); // inputs
 
     Rng rng(seed);
     for (int k = 0; k < internalNodes; ++k) {
@@ -904,7 +908,7 @@ static Graph buildRandomGraph(int digits, int internalNodes, uint64_t seed) {
         g.addNode(op, a, b);
     }
 
-    // Выходы — последние 2*digits узлов.
+    // Outputs: the last 2*digits nodes.
     const int32_t n = static_cast<int32_t>(g.nodes.size());
     for (int i = 0; i < 2 * digits; ++i) {
         g.outputs.push_back(n - 2 * digits + i);
@@ -913,14 +917,14 @@ static Graph buildRandomGraph(int digits, int internalNodes, uint64_t seed) {
     return g;
 }
 
-// Мутация: сменить тип операции или перенаправить одно ребро.
-// Входы и константы неприкосновенны — иначе граф теряет интерфейс.
+// Mutation: change an op type or redirect one edge. Inputs and consts are left
+// alone, otherwise the graph loses its interface.
 static void mutate(Graph& g, double rate, Rng& rng) {
     static const Op kMutableOps[] = {Op::Add, Op::Mul, Op::Mod10, Op::Div10, Op::Copy};
     constexpr int kNumMutable = static_cast<int>(sizeof(kMutableOps) / sizeof(kMutableOps[0]));
 
     const int32_t n = static_cast<int32_t>(g.nodes.size());
-    for (int32_t i = 1; i < n; ++i) {          // 0 — зарезервирован под Const 0
+    for (int32_t i = 1; i < n; ++i) {          // 0 is reserved for Const 0
         Node& node = g.nodes[static_cast<size_t>(i)];
         if (isLeafOp(node.op)) continue;
         if (!rng.chance(rate)) continue;
@@ -936,9 +940,9 @@ static void mutate(Graph& g, double rate, Rng& rng) {
     g.repair();
 }
 
-// Скрещивание: префикс узлов от одного родителя, хвост от другого.
-// Рёбра хвоста сохраняют свои индексы, поэтому структура «сшивается» без
-// переиндексации; конфликты устраняет repair().
+// Crossover: node prefix from one parent, tail from the other. Tail edges keep
+// their indices, so the structure splices without reindexing; repair() resolves
+// conflicts.
 static Graph crossover(const Graph& a, const Graph& b, Rng& rng) {
     const size_t n = std::min(a.nodes.size(), b.nodes.size());
     if (n < 3) return a;
@@ -973,8 +977,8 @@ static double fitness(const Graph& g, const Dataset& ds) {
     return total ? static_cast<double>(ok) / static_cast<double>(total) : 0.0;
 }
 
-// Турнирный отбор + элитизм. Демонстрирует, что структура готова к эволюции:
-// операторы не знают ничего о задаче, граф — просто данные.
+// Tournament selection + elitism. Operators know nothing about the task; the
+// graph is just data.
 static Graph evolve(const Graph& seedGraph, const Dataset& train,
                     int popSize, int generations, double rate,
                     uint64_t seed, bool verbose) {
@@ -1002,7 +1006,7 @@ static Graph evolve(const Graph& seedGraph, const Dataset& train,
     for (int gen = 0; gen < generations; ++gen) {
         std::vector<Graph> next;
         next.reserve(static_cast<size_t>(popSize));
-        next.push_back(best);                       // элитизм: лучшее не теряем
+        next.push_back(best);                       // elitism: keep the best
 
         while (static_cast<int>(next.size()) < popSize) {
             const int32_t i1 = rng.range(0, popSize - 1);
@@ -1039,9 +1043,7 @@ static Graph evolve(const Graph& seedGraph, const Dataset& train,
     return best;
 }
 
-// ============================================================================
-//  7. Вывод результатов
-// ============================================================================
+// ==== 7. Result output ====
 
 static std::string nowIso() {
     const std::time_t t = std::time(nullptr);
@@ -1061,7 +1063,7 @@ static bool dirExists(const std::filesystem::path& p) {
     return std::filesystem::is_directory(p, ec);
 }
 
-// Ищем папку results/ рядом с текущей: ./results, ../results, ../../results.
+// Find results/ near the cwd: ./results, ../results, ../../results.
 static std::filesystem::path findResultsDir() {
     namespace fs = std::filesystem;
     for (const char* rel : {"results", "../results", "../../results"}) {
@@ -1111,28 +1113,23 @@ static bool writeJson(const std::filesystem::path& path,
     return true;
 }
 
-// ============================================================================
-//  8. main
-// ============================================================================
+// ==== 8. main ====
 
-// ============================================================================
-//  9. Загрузка графа, обученного в Python (формат diffgraph)
-// ============================================================================
+// ==== 9. Loading a graph trained in Python (diffgraph format) ====
 //
-// Обучение структуры живёт в Python (src/python/diffgraph): там граф
-// дифференцируемый, и топология подбирается градиентом через Gumbel-Softmax.
-// На выходе получается ЖЁСТКИЙ граф — конкретные операции и конкретные рёбра, —
-// который сохраняется в JSON. Здесь этот JSON читается и исполняется тем же
-// целочисленным движком, что и умножение: ни нейросетей, ни float, ни матриц.
+// Structure training lives in Python (src/python/diffgraph): the graph is
+// differentiable there and topology is chosen by gradient via Gumbel-Softmax.
+// The result is a HARD graph (concrete ops and edges) saved as JSON, which is
+// read here and executed by the same integer engine as multiplication.
 //
-// Формат (version 1):
+// Format (version 1):
 //   { "format": "diffgraph", "version": 1, "task": "parity4",
 //     "n_inputs": 4, "n_outputs": 1,
 //     "nodes": [ {"op":"INPUT"}, {"op":"XOR","in":[0,3]}, ... ],
 //     "outputs": [6], "meta": {...} }
 //
-// Индексация сквозная: 0..n_inputs-1 — входы, дальше узлы вычислений. Ровно так
-// же индексируется Node::in[] в этом движке, поэтому пересчёт индексов не нужен.
+// Indices are global: 0..n_inputs-1 are inputs, then compute nodes. Node::in[]
+// uses the same indexing, so no remapping is needed.
 
 struct JsonValue {
     enum class Type { Null, Bool, Number, String, Array, Object };
@@ -1141,8 +1138,8 @@ struct JsonValue {
     bool        boolean = false;
     double      number = 0.0;
     std::string text;
-    std::vector<JsonValue> items;                              // для Array
-    std::vector<std::pair<std::string, JsonValue>> fields;     // для Object
+    std::vector<JsonValue> items;                              // Array items
+    std::vector<std::pair<std::string, JsonValue>> fields;     // Object fields
 
     const JsonValue* find(const std::string& key) const {
         if (type != Type::Object) return nullptr;
@@ -1151,8 +1148,8 @@ struct JsonValue {
     }
 };
 
-// Маленький рекурсивный парсер JSON: ровно столько, сколько нужно формату.
-// Сторонние библиотеки в проекте запрещены, а формат простой и стабильный.
+// Minimal recursive JSON parser: exactly what the format needs. Third-party
+// libraries are not allowed and the format is simple and stable.
 class JsonParser {
 public:
     explicit JsonParser(const std::string& src)
@@ -1175,7 +1172,7 @@ private:
     std::string err_;
 
     bool fail(const char* msg) {
-        // Смещение в байтах — чтобы человек, правящий JSON руками, нашёл место.
+        // Byte offset so a hand-edited JSON can be located.
         if (err_.empty())
             err_ = std::string(msg) + " (смещение " + std::to_string(p_ - begin_) + ")";
         return false;
@@ -1261,7 +1258,7 @@ private:
                         else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned>(h - 'A' + 10);
                         else return fail("плохая \\u-последовательность");
                     }
-                    // BMP -> UTF-8; суррогатные пары нам не нужны.
+                    // BMP -> UTF-8; surrogate pairs are not needed.
                     if (cp < 0x80) {
                         out.push_back(static_cast<char>(cp));
                     } else if (cp < 0x800) {
@@ -1332,8 +1329,8 @@ static bool readTextFile(const std::filesystem::path& path, std::string& out) {
     out.resize(static_cast<size_t>(size));
     if (size > 0) f.read(out.data(), size);
 
-    // Блокнот и PowerShell сохраняют UTF-8 с BOM. Если его не срезать,
-    // парсер увидит мусорный байт вместо '{' и скажет «ожидалось число».
+    // Notepad and PowerShell save UTF-8 with a BOM. Left in place, the parser
+    // sees a junk byte instead of '{' and reports "expected number".
     if (out.size() >= 3 &&
         static_cast<unsigned char>(out[0]) == 0xEF &&
         static_cast<unsigned char>(out[1]) == 0xBB &&
@@ -1343,9 +1340,9 @@ static bool readTextFile(const std::filesystem::path& path, std::string& out) {
     return true;
 }
 
-// Ищет файл по пути из JSON: сначала от текущего каталога, потом рядом с самим
-// графом и на два уровня выше — чтобы `--load` работал не только из корня
-// проекта, но и из src/cpp.
+// Resolves a path from the JSON: first relative to the cwd, then next to the
+// graph file and two levels above, so --load works both from the project root
+// and from src/cpp.
 static bool findRelative(const std::string& rel, const std::string& graphPath,
                          std::filesystem::path& found) {
     if (rel.empty()) return false;
@@ -1365,61 +1362,65 @@ static bool findRelative(const std::string& rel, const std::string& graphPath,
     return false;
 }
 
-// Параметры генерации концепт-таблицы: всё, что нужно, чтобы восстановить
-// контрольный набор из одного лишь JSON-файла графа. Никакого RNG здесь нет —
-// поэтому C++ и Python строят побайтово одинаковые таблицы, и проверка
-// «граф решает задачу» действительно независима.
+// Concept-table generation params: everything needed to rebuild the control set
+// from the JSON alone. No RNG, so C++ and Python produce byte-identical tables
+// and the "graph solves the task" check stays independent.
 struct ConceptSpec {
     std::string         task;
     int                 width         = 16;
     int                 nConcepts     = 15;
-    int                 continuations = 2;   // сколько C перебирать на пару (A,B)
+    int                 continuations = 2;   // C candidates per (A,B) pair
     std::vector<double> confGrid;
 };
 
-// Параметры словарной задачи (этап 6). Таблица здесь не помещается в память и
-// не хранится в файле: она задаётся формулами, поэтому C++ строит её заново —
-// теми же самыми целочисленными выражениями, что и Python.
+// Word-task params (stage 6). The table is not stored: it is defined by formulas,
+// so C++ rebuilds it with the same integer expressions as Python.
 //
-// Ни одного случайного числа: тройка — умножение индекса на шаг, вектор слова —
-// знак от числа единичных бит, приманка — арифметика от индекса. Значит, если
-// контрольные суммы совпали, то совпали и все строки, а не «в среднем похожи».
+// No randomness: a triple is index * stride, a word vector is the sign of its
+// popcount, a decoy is arithmetic on the index. Equal checksums therefore mean
+// every row matches, not just "similar on average".
 struct WordSpec {
     std::string lexicon = "hash";   // hash | hadamard | glove100-dense | ...
     int      width       = 512;
     int      nWords      = 500;
     int      nNouns      = 400;
     int      nVerbs      = 100;
-    int      nClauses    = 1;       // 1 или 2 клаузы в суперпозиции
+    int      nClauses    = 1;       // 1 or 2 clauses in the superposition
     int      nTriples    = 5000;
-    int      nSimple     = 0;       // сколько троек задают простой вопрос
+    int      nSimple     = 0;       // triples that ask the simple question
     uint32_t strideA     = 682803u;
     uint32_t strideB     = 1165207u;
     int      heldOutEvery = 10;
-    double   sumX        = 0.0;     // контрольные суммы из Python
+    double   sumX        = 0.0;     // checksums from Python
     double   sumY        = 0.0;
-    std::vector<std::string> words; // 500 имён — только для печати примеров
+    std::vector<std::string> words; // 500 names, only for printing examples
 
-    // --- семантический режим (этап 7) ---------------------------------------
-    // Здесь кодбук не вычисляется формулой, а читается из файла, который
-    // записал Python: векторы GloVe, спроецированные в 512 измерений. Таблицу
-    // тоже нельзя сгенерировать «по формуле тройки» — она задана списком
-    // фактов/цепочек/аналогий, и C++ обязан собрать её побайтово так же, как
-    // Python, иначе контрольные суммы не сойдутся.
-    std::string vectors;            // путь к .f32 (сырые float32, nWords+1+nRoles строк)
-    double   vectorsSum   = 0.0;    // сумма всех чисел файла
-    double   vectorsSumAbs = 0.0;   // сумма модулей — ловит перестановку строк
-    int      nRoles      = 6;       // у ±1-кодбука 6 записей, у GloVe — 8
+    // --- semantic mode (stage 7) ---
+    // The codebook is not computed but read from a file written by Python (GloVe
+    // vectors projected to 512 dims). The table is likewise defined by
+    // facts/chains/analogies lists, so C++ must rebuild it byte-identically to
+    // Python or the checksums will not match.
+    std::string vectors;            // path to .f32 (raw float32, nWords+1+nRoles rows)
+    double   vectorsSum   = 0.0;    // sum of all numbers in the file
+    double   vectorsSumAbs = 0.0;   // sum of abs values: catches row reordering
+    bool     verifyVectors = true;  // false for --query without .json metadata
+    int      nRoles      = 6;       // 6 rows for the +-1 codebook, 8 for GloVe
     std::string kind;               // facts1 | facts2 | chain | analogy
     std::vector<std::array<int, 3>> facts;   // (S, V, O)
     std::vector<std::array<int, 3>> chains;  // (A, B, C): A > B > C
-    std::vector<std::array<int, 4>> tuples;  // (A, B, C, D): A − B + C = D
-    std::vector<int> excludeChannels;        // какие каналы исключить из ответов
-    std::string path;               // путь к самому JSON — нужен для поиска .f32
+    std::vector<std::array<int, 4>> tuples;  // (A, B, C, D): A - B + C = D
+    std::vector<int> excludeChannels;        // channels excluded from answers
+    std::string path;               // this JSON's path; needed to find the .f32
+
+    // --- Graph-GPT (stage 9) ---
+    std::vector<std::string> matrixPaths;
+    std::vector<std::string> biasPaths;
+    double logitScale = 20.0;
+    int order = 2;
 
     bool semantic() const { return !vectors.empty(); }
 
-    // Сколько строк в таблице.
+    // Row count of the table.
     int nRows() const {
         if (semantic()) {
             if (kind == "facts1")  return static_cast<int>(facts.size()) * 3;
@@ -1446,27 +1447,31 @@ struct LoadedGraph {
     std::string task;
     int         nInputs  = 0;
     int         nOutputs = 0;
-    // true, если в графе есть вероятностные узлы: тогда значения — не биты,
-    // а числа из [0, 1], и считать надо на float.
+    // true if the graph has soft nodes: values are then probabilities in [0,1],
+    // not bits, so it must be evaluated in float mode.
     bool        isFloat  = false;
 
-    // --- концепт-режим -----------------------------------------------------
-    // Значение узла — вектор длины width, а не одно число. Выход считывается
-    // как сходство с каналом запроса, поэтому нужен queryChannel.
+    // --- concept mode ---
+    // A node value is a width-length vector, not a scalar. The answer is read as
+    // similarity to the query channel, hence queryChannel.
     bool                  isConcept    = false;
     int                   width        = 1;
     int                   queryChannel = 0;
     std::vector<std::string> channels;
     ConceptSpec           spec;
 
-    // --- словарный режим ---------------------------------------------------
-    // Тот же векторный исполнитель, но выход — не число, а слово: ответ
-    // ищется как argmax косинуса по всему лексикону.
+    // --- word mode ---
+    // Same vector executor, but the answer is a word: argmax cosine over the
+    // whole lexicon.
     bool                  isWord    = false;
     WordSpec              wordSpec;
+
+    // --- autoregressive generation (stage 9) ------------------------------
+    bool                  isGenerate = false;
+    ParamStore            params;
 };
 
-// Читает diffgraph-JSON и собирает из него обычный Graph движка.
+// Reads diffgraph JSON and builds a plain engine Graph from it.
 static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, std::string& err) {
     std::string text;
     if (!readTextFile(path, text)) { err = "не удалось прочитать файл"; return false; }
@@ -1492,9 +1497,9 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
     out.nInputs  = static_cast<int>(nIn->number);
     out.nOutputs = static_cast<int>(nOut->number);
 
-    // --- концепт-режим -----------------------------------------------------
-    // Поле mode необязательно: его отсутствие означает битовый/вероятностный
-    // граф, как во всех файлах, обученных раньше.
+    // --- concept mode ---
+    // mode is optional; when absent the graph is a bit/probability graph, as in
+    // every file trained before.
     const JsonValue* mode = root.find("mode");
     if (mode && mode->type == JsonValue::Type::String && mode->text == "concept") {
         out.isConcept = true;
@@ -1555,7 +1560,7 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
         }
     }
 
-    // --- словарный режим ---------------------------------------------------
+    // --- word mode ---
     if (mode && mode->type == JsonValue::Type::String && mode->text == "word") {
         out.isWord = true;
         WordSpec& ws = out.wordSpec;
@@ -1602,8 +1607,8 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
             return true;
         };
 
-        // Признак семантического режима (этап 7): кодбук лежит в файле, а не
-        // вычисляется формулой, поэтому n_nouns/n_verbs/n_triples не нужны.
+        // Semantic mode marker (stage 7): the codebook lives in a file rather
+        // than being computed, so n_nouns/n_verbs/n_triples are not required.
         const JsonValue* vpath = ds->find("vectors");
         const bool semantic = (vpath && vpath->type == JsonValue::Type::String);
 
@@ -1631,7 +1636,7 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
         const JsonValue* lexName = ds->find("lexicon");
         if (lexName && lexName->type == JsonValue::Type::String) ws.lexicon = lexName->text;
 
-        // --- семантический режим (этап 7) ----------------------------------
+        // --- semantic mode (stage 7) ---
         if (semantic) {
             ws.path    = path.string();
             ws.vectors = vpath->text;
@@ -1646,7 +1651,7 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
             auto intArray = [&](const char* name, size_t want, std::vector<std::array<int, 4>>& dst,
                                 int pad) -> bool {
                 const JsonValue* arr = ds->find(name);
-                if (!arr) return true;               // другой вид задачи
+                if (!arr) return true;               // different task kind
                 if (arr->type != JsonValue::Type::Array) return false;
                 for (const JsonValue& row : arr->items) {
                     if (row.type != JsonValue::Type::Array ||
@@ -1682,8 +1687,8 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
                 err = "число каналов не совпало с видом семантической задачи"; return false;
             }
 
-            // Имена слов берём из JSON рядом с кодбуком: в графе их нет, чтобы
-            // не дублировать 2000 строк. Без имён нельзя напечатать примеры.
+            // Word names come from the JSON next to the codebook: the graph does
+            // not duplicate them. Without names, examples cannot be printed.
             if (ws.words.empty()) {
                 std::filesystem::path metaPath;
                 std::string rel = ws.vectors;
@@ -1729,6 +1734,72 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
         }
     }
 
+    // --- Graph-GPT: word vectors + transition matrices ---------------------
+    if (mode && mode->type == JsonValue::Type::String && mode->text == "generate") {
+        out.isGenerate = true;
+        out.isConcept  = true;
+        WordSpec& ws = out.wordSpec;
+
+        const JsonValue* width = root.find("width");
+        if (!width || width->type != JsonValue::Type::Number) {
+            err = "generate-граф без поля width"; return false;
+        }
+        ws.width = static_cast<int>(width->number);
+        out.width = ws.width;
+        if (ws.width < 16 || ws.width > 4096) { err = "некорректная ширина"; return false; }
+
+        const JsonValue* channels = root.find("channels");
+        if (!channels || channels->type != JsonValue::Type::Array ||
+            static_cast<int>(channels->items.size()) != out.nInputs) {
+            err = "поле channels не совпало с n_inputs"; return false;
+        }
+        for (const JsonValue& c : channels->items) out.channels.push_back(c.text);
+
+        const JsonValue* ds = root.find("dataset");
+        if (!ds || ds->type != JsonValue::Type::Object) {
+            err = "generate-граф без объекта dataset"; return false;
+        }
+        const JsonValue* vec = ds->find("vectors");
+        const JsonValue* nw  = ds->find("n_words");
+        if (!vec || vec->type != JsonValue::Type::String ||
+            !nw  || nw->type  != JsonValue::Type::Number) {
+            err = "в dataset нет vectors/n_words"; return false;
+        }
+        ws.vectors = vec->text;
+        ws.nWords  = static_cast<int>(nw->number);
+        ws.nRoles  = 0;
+        const JsonValue* nr = ds->find("n_roles");
+        if (nr && nr->type == JsonValue::Type::Number) ws.nRoles = static_cast<int>(nr->number);
+        ws.nClauses = 1;
+        ws.kind     = "graphgpt";
+        ws.path     = path.string();
+
+        const JsonValue* mats = root.find("matrices");
+        if (!mats || mats->type != JsonValue::Type::Array || mats->items.empty()) {
+            err = "в generate-графе нет массива matrices"; return false;
+        }
+        for (const JsonValue& m : mats->items) ws.matrixPaths.push_back(m.text);
+        const JsonValue* biases = root.find("biases");
+        if (biases && biases->type == JsonValue::Type::Array) {
+            for (const JsonValue& b : biases->items) ws.biasPaths.push_back(b.text);
+        }
+        const JsonValue* scale = root.find("scale");
+        if (scale && scale->type == JsonValue::Type::Number) ws.logitScale = scale->number;
+
+        ws.order = out.nInputs;
+        const JsonValue* order = root.find("order");
+        if (order && order->type == JsonValue::Type::Number) {
+            ws.order = static_cast<int>(order->number);
+        }
+        if (ws.order != out.nInputs) {
+            err = "order не совпал с n_inputs"; return false;
+        }
+        if (out.nInputs < 1 || out.nInputs > 8) {
+            err = "у generate-графа должен быть 1..8 входов"; return false;
+        }
+        if (out.nOutputs != 1) { err = "у generate-графа должен быть один выход"; return false; }
+    }
+
     const JsonValue* nodes = root.find("nodes");
     if (!nodes || nodes->type != JsonValue::Type::Array) { err = "нет массива nodes"; return false; }
 
@@ -1771,9 +1842,9 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
         }
     }
 
-    // Поле execution необязательно: старые графы его не содержат и по
-    // определению целочисленные. Если оно есть, оно должно совпадать с тем,
-    // что мы вывели по составу операций, — иначе файл противоречит сам себе.
+    // execution is optional: older graphs lack it and are integer by definition.
+    // If present it must match what the op set implies, else the file
+    // contradicts itself.
     const JsonValue* exec = root.find("execution");
     if (exec && exec->type == JsonValue::Type::String) {
         const bool declaredFloat = (exec->text == "float");
@@ -1787,10 +1858,10 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
     if (!outs || outs->type != JsonValue::Type::Array) { err = "нет массива outputs"; return false; }
     for (const JsonValue& o : outs->items) out.graph.outputs.push_back(static_cast<int32_t>(o.number));
 
-    // Концепт-граф считается только на векторах. Операция над цифрами
-    // (MOD10/DIV10) в нём смысла не имеет, а MUL/ADD — тоже: они определены
-    // для одного числа. Разрешаем ровно концепт-базис и мягкие операции,
-    // которые в executeConceptInto имеют поэлементный смысл.
+    // Concept graphs are evaluated on vectors only. Digit ops (MOD10/DIV10) are
+    // meaningless there, as are MUL/ADD, which are defined for one number. Only
+    // the concept basis and soft ops with elementwise meaning in
+    // executeConceptInto are allowed.
     if (out.isConcept) {
         for (const Node& nd : out.graph.nodes) {
             if (nd.op == Op::Input) continue;
@@ -1819,25 +1890,23 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
     return true;
 }
 
-// ---------------------------------------------------------------------------
-// Эталонные таблицы истинности. Считаются здесь, в C++, независимо от Python:
-// иначе проверка «граф решает задачу» ничего не проверяет.
-// ---------------------------------------------------------------------------
+// ==== reference truth tables, computed here in C++, independently of Python ====
+// Otherwise the "graph solves the task" check proves nothing.
 struct TaskTable {
     std::string name;
     int nInputs  = 0;
     int nOutputs = 0;
-    std::vector<std::vector<int32_t>> rows;       // входы
-    std::vector<std::vector<int32_t>> expected;   // ожидаемые выходы
+    std::vector<std::vector<int32_t>> rows;       // inputs
+    std::vector<std::vector<int32_t>> expected;   // expected outputs
 };
 
 static bool buildTaskTable(const std::string& name, TaskTable& t, std::string& err) {
     t.name = name;
 
     if (name == "add8") {
-        // 16 входов: a0..a7 и b0..b7, младшие разряды первыми. 9 выходов:
-        // сумма 0..510 в двоичном виде. Это 65 536 строк — полный перебор
-        // всё ещё возможен, и именно он проверяет масштабирование.
+        // 16 inputs: a0..a7 then b0..b7, least significant first. 9 outputs: the
+        // sum 0..510 in binary. 65536 rows, still enumerable, which is what
+        // exercises scaling.
         t.nInputs  = 16;
         t.nOutputs = 9;
         const int combos = 1 << t.nInputs;
@@ -1860,10 +1929,9 @@ static bool buildTaskTable(const std::string& name, TaskTable& t, std::string& e
     }
 
     if (name == "maj4") {
-        // 1, если хотя бы два из четырёх входов единицы. Специально нужна
-        // задача, где ответ — сравнение среднего с порогом: так проверяется
-        // float-путь, потому что среднее (0.25, 0.5, 0.75) целым числом не
-        // представимо.
+        // 1 if at least two of the four inputs are set. The answer is a mean
+        // compared against a threshold, which exercises the float path: means
+        // 0.25/0.5/0.75 are not representable as integers.
         t.nInputs  = 4;
         t.nOutputs = 1;
         for (int m = 0; m < 16; ++m) {
@@ -1910,8 +1978,8 @@ struct LoadReport {
     size_t  totalRows    = 0;
     size_t  correctBits  = 0;
     size_t  totalBits    = 0;
-    bool    booleanOnly  = true;    // все значения графа остались в {0, 1}
-    bool    isFloat      = false;   // граф исполнялся на float
+    bool    booleanOnly  = true;    // all graph values stayed in {0,1}
+    bool    isFloat      = false;   // graph ran in float mode
     int32_t maxValue     = 0;
     float   minFloat     = 0.0f;
     float   maxFloat     = 0.0f;
@@ -1919,11 +1987,10 @@ struct LoadReport {
     size_t  repeats      = 0;
 };
 
-// Исполнить граф на всей таблице задачи и замерить скорость.
+// Run the graph over the whole task table and time it.
 //
-// forceFloat включает float-путь даже для жёсткого графа: так можно сравнить
-// два исполнителя на одной и той же работе и убедиться, что они дают
-// одинаковый ответ. Без этого флага режим выбирается по составу операций.
+// forceFloat runs the float path even for a hard graph, so both executors can be
+// compared on identical work; otherwise the mode follows the op set.
 static LoadReport runLoadedGraph(const LoadedGraph& lg, const TaskTable& tt,
                                  double minSeconds, bool forceFloat) {
     LoadReport rep;
@@ -1950,8 +2017,8 @@ static LoadReport runLoadedGraph(const LoadedGraph& lg, const TaskTable& tt,
 
             bool rowOk = true;
             for (int k = 0; k < lg.nOutputs; ++k) {
-                // Выход мягкого графа — вероятность; бит получается сравнением
-                // с 0.5. Ровно это же делает Python при обучении.
+                // A soft output is a probability; the bit is output >= 0.5,
+                // exactly what Python does during training.
                 const int32_t got = (out[static_cast<size_t>(k)] >= 0.5f) ? 1 : 0;
                 if (got == tt.expected[r][static_cast<size_t>(k)])
                     ++rep.correctBits;
@@ -2003,7 +2070,7 @@ static LoadReport runLoadedGraph(const LoadedGraph& lg, const TaskTable& tt,
         }
     }
 
-    // Скорость: гоняем всю таблицу, пока не истечёт окно измерения.
+    // Throughput: repeat the table until the timing window elapses.
     const auto t0 = std::chrono::steady_clock::now();
     size_t repeats = 0;
     do {
@@ -2018,19 +2085,15 @@ static LoadReport runLoadedGraph(const LoadedGraph& lg, const TaskTable& tt,
     return rep;
 }
 
-// ===========================================================================
-//  КОНЦЕПТ-РЕЖИМ
-// ===========================================================================
+// ==== concept mode ====
 //
-// Таблица дедукции строится здесь, в C++, по тем же правилам, что и в
-// Python (src/python/diffgraph/concept.py). Случайности в генерации нет
-// вообще: перебор концептов, сетка уверенностей и формулы приманок заданы
-// детерминированно. Поэтому таблицы обязаны совпасть строка в строку, и
-// C++ проверяет не «свой» граф, а результат, который действительно был
-// обучен в Python.
+// The deduction table is built here in C++ by the same rules as Python
+// (src/python/diffgraph/concept.py). Generation is fully deterministic: concept
+// enumeration, confidence grid, and decoy formulas are fixed, so the tables must
+// match row for row. C++ therefore checks the graph that was actually trained in
+// Python, not one of its own making.
 
-// Число единичных бит. SWAR-версия: не требует ни <bitset>, ни интринсиков,
-// а на ширине 16 работает за четыре шага.
+// Population count, SWAR: no <bitset> and no intrinsics; four steps at width 16.
 inline int popcount32(uint32_t v) noexcept {
     v = v - ((v >> 1) & 0x55555555u);
     v = (v & 0x33333333u) + ((v >> 2) & 0x33333333u);
@@ -2038,9 +2101,8 @@ inline int popcount32(uint32_t v) noexcept {
     return static_cast<int>((v * 0x01010101u) >> 24);
 }
 
-// Строка Адамара: h_c[j] = (-1)^popcount(c & j). Ровно ортогональный базис,
-// поэтому связывание концептов — это xor индексов, а сходство разных
-// концептов — ровно 0.
+// Hadamard row: h_c[j] = (-1)^popcount(c & j). Exactly orthogonal, so binding
+// concepts is an index xor and distinct concepts have similarity exactly 0.
 inline float hadamardBit(int c, int j) noexcept {
     return (popcount32(static_cast<uint32_t>(c & j)) & 1) ? -1.0f : 1.0f;
 }
@@ -2050,16 +2112,16 @@ struct ConceptTable {
     size_t  nRows     = 0;
     int     width     = 16;
     std::vector<float>  x;    // nRows * nChannels * width
-    std::vector<float>  y;    // nRows — ожидаемая уверенность
+    std::vector<float>  y;    // nRows — expected confidence
     std::vector<int8_t> kind; // 0 mp, 1 mt, 2 neg_query, 3 neg_rule
     std::vector<int8_t> depth;
-    // Контрольная сумма: по ней видно, что таблица в C++ и в Python — одна
-    // и та же, а не «похожая».
+    // Checksum: shows the C++ and Python tables are the same, not merely
+    // similar.
     double sumX = 0.0;
     double sumY = 0.0;
 };
 
-// Положить канал в строку: conf*sign * h_c.
+// Write a channel: conf*sign * h_c.
 static void conceptPut(std::vector<float>& row, size_t channel, int width,
                        int c, double conf, double sign) {
     const float w = static_cast<float>(conf * sign);
@@ -2067,7 +2129,7 @@ static void conceptPut(std::vector<float>& row, size_t channel, int width,
     for (int j = 0; j < width; ++j) dst[j] = w * hadamardBit(c, j);
 }
 
-// Сгенерировать контрольную таблицу по спецификации из JSON.
+// Build the control table from the JSON spec.
 static bool buildConceptTable(const ConceptSpec& spec, ConceptTable& t, std::string& err) {
     const int width = spec.width;
     const int n = spec.nConcepts;
@@ -2082,7 +2144,7 @@ static bool buildConceptTable(const ConceptSpec& spec, ConceptTable& t, std::str
     const size_t nChannels = (spec.task == "logic2") ? 6 : 5;
     t.nChannels = nChannels;
 
-    const double wd = 0.8;   // уверенность приманки
+    const double wd = 0.8;   // distractor confidence
     auto emit = [&](int depth, int kind, const std::vector<float>& row, double target) {
         t.x.insert(t.x.end(), row.begin(), row.end());
         t.y.push_back(static_cast<float>(target));
@@ -2098,7 +2160,7 @@ static bool buildConceptTable(const ConceptSpec& spec, ConceptTable& t, std::str
             if (a == b) continue;
             const int ab = a ^ b;
 
-            // ---------------- одна ступень (logic1 и logic2) --------------
+            // ---- one hop (logic1 and logic2) ----
             const int d1 = 1 + ((spec.task == "logic2")
                                 ? ((a * 5 + b * 4) % n)
                                 : ((a * 7 + b * 3) % n));
@@ -2155,7 +2217,7 @@ static bool buildConceptTable(const ConceptSpec& spec, ConceptTable& t, std::str
 
             if (spec.task != "logic2") continue;
 
-            // ---------------- две ступени: A -> B -> C -------------------
+            // ---- two hops: A -> B -> C ----
             int cont = 0;
             for (int c = 1; c <= n && cont < 2; ++c) {
                 if (c == a || c == b) continue;
@@ -2209,7 +2271,7 @@ struct ConceptReport {
     size_t repeats  = 0;
 };
 
-// Исполнить концепт-граф на всей таблице и замерить скорость.
+// Run the concept graph over the whole table and time it.
 static ConceptReport runConceptGraph(const LoadedGraph& lg, const ConceptTable& tt,
                                      double minSeconds) {
     ConceptReport rep;
@@ -2247,7 +2309,7 @@ static ConceptReport runConceptGraph(const LoadedGraph& lg, const ConceptTable& 
     do {
         float sink = 0.0f;
         for (size_t r = 0; r < tt.nRows; ++r) sink += confidenceOf(r);
-        if (sink == -1.0f) std::printf("");   // не дать оптимизатору выбросить цикл
+        if (sink == -1.0f) std::printf("");   // keep the optimizer from eliding the loop
         ++repeats;
     } while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < minSeconds);
 
@@ -2256,51 +2318,43 @@ static ConceptReport runConceptGraph(const LoadedGraph& lg, const ConceptTable& 
     return rep;
 }
 
-// ============================================================================
-//  7. Словарный режим: 500 слов, роли, развязывание вопроса
-// ============================================================================
+// ==== 7. Word mode: 500 words, roles, question unbinding ====
 //
-//  Задача (этап 6). Есть 500 слов и 6 ролей. Тройка «собака ест мясо»
-//  кодируется суперпозицией
+//  Task (stage 6): 500 words and 6 roles. A triple "dog eats meat" is encoded as
+//      F = S*r_subj + V*r_verb + O*r_obj
+//  and the question is a role vector: unbinding F*r_subj = S + noise gives the
+//  answer. The graph found by gradient in Python does exactly this, but here it
+//  runs on a table C++ builds itself with the same formulas.
 //
-//      F = S⊗r_subj + V⊗r_verb + O⊗r_obj,
+//  Honest check: the graph never sees the answer. It receives 4-5 vectors of 512
+//  components and emits one vector; the answer is chosen by cosine argmax over
+//  all 500 words, so C++ re-solves retrieval instead of comparing a stored key.
 //
-//  а вопрос — это вектор роли. Ответ получается развязыванием F⊗r_subj = S+шум.
-//  Граф, найденный градиентом в Python, делает именно это — но здесь он
-//  исполняется на таблице, которую C++ строит сам, по тем же формулам.
-//
-//  Почему это честная проверка. Граф не «знает» ответа: он получает 4–5
-//  векторов по 512 компонент и выдаёт один вектор. Ответ выбирается сравнением
-//  этого вектора со всеми 500 словами лексикона (argmax косинуса) — то есть
-//  C++ заново решает задачу поиска, а не сверяет заранее записанный ответ.
-//
-//  Почему это быстро. Таблица не материализуется: строка строится на лету из
-//  готовых векторов (507 строк по 512 чисел = 1 МБ, всё в кэше L2). Граф —
-//  это 2–3 узла, каждый узел — 512 умножений подряд, без ветвлений. Основное
-//  время уходит не на граф, а на поиск по 500 словам; в отчёте эти времена
-//  разделены, иначе «скорость графа» была бы неправдой.
-// ============================================================================
+//  Fast because the table is never materialized: rows are built on the fly from
+//  ready vectors (507 * 512 floats = 1 MB, L2-resident). The graph is 2-3 nodes,
+//  each 512 multiplies and branch-free. Most time goes to the 500-word search, so
+//  the report times them separately.
 
-// Индекс вектора роли: 0 subj, 1 verb, 2 obj, 3 clause_a, 4 clause_b, 5 decoy.
+// Role vector index: 0 subj, 1 verb, 2 obj, 3 clause_a, 4 clause_b, 5 decoy.
 inline int wordRoleIndex(const WordSpec& s, int which) noexcept {
     return s.nWords + 1 + which;
 }
 
-// Знак компоненты j вектора idx в «hash»-кодбуке: ровно та же формула, что
-// hashed_sign в Python (без перемешивания — только линейный хеш и чётность).
+// Sign of component j of vector idx in the "hash" codebook: the same formula as
+// hashed_sign in Python (linear hash plus parity, no mixing).
 inline float hashedSign(int idx, int j) noexcept {
     const uint32_t x = static_cast<uint32_t>(idx) * 0x9E3779B1u
                      + static_cast<uint32_t>(j) * 0x85EBCA77u;
     return (popcount32(x) & 1) ? -1.0f : 1.0f;
 }
 
-// Кодбук: 0 — нейтральный (все единицы), 1..nWords — слова, дальше роли.
+// Codebook: 0 = neutral (all ones), 1..nWords = words, then the roles.
 struct WordLexicon {
     int width  = 0;
     int nWords = 0;
     std::vector<float> vec;       // (nWords+7) * width
-    std::vector<float> wordMat;   // nWords * width — то, по чему идёт поиск
-    std::vector<float> wordNorm;  // nWords — нормы (у ±1-векторов все √width)
+    std::vector<float> wordMat;   // nWords * width — the search matrix
+    std::vector<float> wordNorm;  // nWords norms (all sqrt(width) for +-1 vectors)
 
     const float* at(int idx) const noexcept {
         return vec.data() + static_cast<size_t>(idx) * static_cast<size_t>(width);
@@ -2316,7 +2370,7 @@ static void buildWordLexicon(const WordSpec& s, WordLexicon& lex) {
     const size_t W = static_cast<size_t>(s.width);
     const int nVec = s.nWords + 1 + s.nRoles;
 
-    lex.vec.assign(static_cast<size_t>(nVec) * W, 1.0f);   // строка 0 — единицы
+    lex.vec.assign(static_cast<size_t>(nVec) * W, 1.0f);   // row 0 = all ones
     for (int idx = 1; idx < nVec; ++idx) {
         float* dst = lex.vec.data() + static_cast<size_t>(idx) * W;
         if (s.lexicon == "hadamard") {
@@ -2338,16 +2392,14 @@ static void buildWordLexicon(const WordSpec& s, WordLexicon& lex) {
     }
 }
 
-// ---------------------------------------------------------------------------
-//  Семантический кодбук: чтение файла, записанного Python
-// ---------------------------------------------------------------------------
-// Кодбук этапа 7 — это не формула, а 2000 настоящих векторов GloVe. C++ их не
-// вычисляет и не может «подсмотреть» правильные ответы: он читает те же
-// 2000×512 чисел, что и Python, и дальше работает только с ними. Контрольные
-// суммы (сумма и сумма модулей) нужны ровно для того, чтобы файл нельзя было
-// подменить незаметно: они записаны в JSON рядом и повторены в графе.
+// ==== semantic codebook: reading the file written by Python ====
+// The stage-7 codebook is not a formula but 2000 real GloVe vectors. C++ does not
+// compute them and cannot peek at the answers: it reads the same 2000x512 numbers
+// as Python and works only from those. The checksums (sum and sum of abs) exist
+// so the file cannot be swapped unnoticed; they are recorded in the JSON and
+// repeated in the graph.
 
-// Читает сырые float32 из файла. Возвращает false, если размер не тот.
+// Reads raw float32; false if the file size does not match.
 static bool readFloatFile(const std::filesystem::path& path, size_t expect,
                           std::vector<float>& out) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -2361,8 +2413,8 @@ static bool readFloatFile(const std::filesystem::path& path, size_t expect,
     return static_cast<bool>(f);
 }
 
-// Ищет .f32: сначала как указано в JSON (от текущего каталога), потом рядом с
-// самим графом — чтобы `--load` работал не только из корня проекта.
+// Locate the .f32: as given in the JSON (from cwd) first, then next to the graph,
+// so --load also works outside the project root.
 static bool findVectorFile(const WordSpec& s, std::filesystem::path& found) {
     return findRelative(s.vectors, s.path, found);
 }
@@ -2383,8 +2435,9 @@ static bool loadSemanticLexicon(const WordSpec& s, WordLexicon& lex, std::string
 
     double sum = 0.0, sumAbs = 0.0;
     for (float v : data) { sum += static_cast<double>(v); sumAbs += std::fabs(static_cast<double>(v)); }
-    const bool sumsOk = std::fabs(sum - s.vectorsSum) < 1e-2 &&
-                        std::fabs(sumAbs - s.vectorsSumAbs) < 1e-1;
+    const bool sumsOk = !s.verifyVectors ||
+                        (std::fabs(sum - s.vectorsSum) < 1e-2 &&
+                         std::fabs(sumAbs - s.vectorsSumAbs) < 1e-1);
 
     lex.width  = s.width;
     lex.nWords = s.nWords;
@@ -2402,12 +2455,17 @@ static bool loadSemanticLexicon(const WordSpec& s, WordLexicon& lex, std::string
 
     std::printf("    кодбук:     %s (%zu Б, %zu строк × %d)\n", path.string().c_str(),
                 nVec * W * sizeof(float), nVec, s.width);
-    std::printf("    контрольная сумма кодбука: %.4f (сумма модулей %.4f) -> %s\n",
-                sum, sumAbs, sumsOk ? "совпало с Python" : "НЕ СОВПАЛО");
+    if (s.verifyVectors) {
+        std::printf("    контрольная сумма кодбука: %.4f (сумма модулей %.4f) -> %s\n",
+                    sum, sumAbs, sumsOk ? "совпало с Python" : "НЕ СОВПАЛО");
+    } else {
+        std::printf("    контрольная сумма кодбука: %.4f (сумма модулей %.4f) -> без сверки\n",
+                    sum, sumAbs);
+    }
     return sumsOk;
 }
 
-// Тройка номер t: перебор умножением на шаг, взаимно простой с числом троек.
+// Triple t: enumerate by multiplying with a stride coprime to the triple count.
 struct WordTriple { int s, v, o; };
 
 static WordTriple wordTriple(const WordSpec& s, int t, uint32_t stride) {
@@ -2421,8 +2479,8 @@ static WordTriple wordTriple(const WordSpec& s, int t, uint32_t stride) {
     return r;
 }
 
-// Слово встречалось в обучении? Каждое heldOutEvery-е — нет, отдельно для
-// существительных и глаголов (иначе глаголы не попали бы в контроль).
+// Was this word seen in training? Every heldOutEvery-th was not, counted
+// separately for nouns and verbs (otherwise no verb would ever be held out).
 static bool wordIsSeen(const WordSpec& s, int wordId) {
     if (s.heldOutEvery <= 0) return true;
     const int i = wordId;
@@ -2430,27 +2488,27 @@ static bool wordIsSeen(const WordSpec& s, int wordId) {
     return (i - s.nNouns) % s.heldOutEvery != s.heldOutEvery - 1;
 }
 
-// Что нужно знать о строке, кроме самих векторов: ответ и разметка.
+// Per-row metadata beyond the vectors: answer and labels.
 struct WordRowInfo {
     int  answer = 0;
     int  role   = 0;   // 0 subj, 1 verb, 2 obj
-    int  clause = 0;   // в какой клаузе вопрос
-    int  nUsed  = 1;   // сколько клауз в строке
+    int  clause = 0;   // which clause holds the question
+    int  nUsed  = 1;   // clauses in this row
     int  word[2][3] = {{0, 0, 0}, {0, 0, 0}};
     bool simple = true;
     bool seen   = true;
 
-    // --- только для семантических задач (этап 7) ---------------------------
+    // --- semantic tasks only (stage 7) ---
     int  nChannels = 4;
-    int  nExcl     = 0;         // сколько входных слов исключить из ответов
+    int  nExcl     = 0;         // input words excluded from answers
     int  excl[4]   = {0, 0, 0, 0};
-    std::string text;           // как строка выглядит по-человечески
-    std::string ask;            // что именно спрашивают
+    std::string text;           // human-readable row
+    std::string ask;            // what is asked
 };
 
-// Генератор строк: ровно тот же порядок, что _plan/_build в Python.
-// Emit получает указатель на строку [nChannels*width], число каналов и разметку;
-// вернув false, он прекращает перебор.
+// Row generator, same order as _plan/_build in Python. emit receives the row
+// [nChannels*width], the channel count, and the labels; returning false stops
+// the enumeration.
 template <typename Emit>
 static void forEachWordRow(const WordSpec& s, const WordLexicon& lex, Emit&& emit) {
     const size_t W = static_cast<size_t>(s.width);
@@ -2485,18 +2543,18 @@ static void forEachWordRow(const WordSpec& s, const WordLexicon& lex, Emit&& emi
             for (size_t j = 0; j < W; ++j) fact[j] = partA[j] * rCA[j] + partB[j] * rCB[j];
         }
         if (s.nClauses == 2) {
-            // Канал клаузы: у простой строки он нейтрален, BIND(fact, 1) = fact.
+            // Clause channel: neutral for a simple row, BIND(fact, 1) = fact.
             const float* qc = simple ? one : (clause == 0 ? rCA : rCB);
             std::memcpy(row.data() + W, qc, W * sizeof(float));
             std::memcpy(row.data() + 2 * W, rRole[role], W * sizeof(float));
             std::memcpy(row.data() + 3 * W, one, W * sizeof(float));
         } else {
-            // Одна клауза: вопроса по клаузе нет, канал 1 — сразу роль.
+            // Single clause: no clause question, channel 1 is the role itself.
             std::memcpy(row.data() + W, rRole[role], W * sizeof(float));
             std::memcpy(row.data() + 2 * W, one, W * sizeof(float));
         }
 
-        // Отвлекающий канал: настоящее слово, но заведомо не ответ.
+        // Distractor channel: a real word that is definitely not the answer.
         auto isBad = [&](int d) {
             if (d == a.s || d == a.v || d == a.o) return true;
             if (nUsed > 1 && (d == b.s || d == b.v || d == b.o)) return true;
@@ -2532,8 +2590,8 @@ static void forEachWordRow(const WordSpec& s, const WordLexicon& lex, Emit&& emi
                 if (!emitRow(a, a, 1, r, 0, true)) return;
         } else {
             WordTriple b = wordTriple(s, t, s.strideB);
-            // Совпавшие клаузы (бывает один раз на весь перебор) разводим
-            // сдвигом объекта — правило должно совпадать с Python.
+            // Identical clauses (happens once per sweep) are split by shifting
+            // the object; the rule must match Python.
             if (b.s == a.s && b.v == a.v && b.o == a.o) b.o = (b.o + 1) % s.nNouns;
             for (int cl = 0; cl < 2; ++cl)
                 for (int r = 0; r < 3; ++r)
@@ -2542,18 +2600,15 @@ static void forEachWordRow(const WordSpec& s, const WordLexicon& lex, Emit&& emi
     }
 }
 
-// ---------------------------------------------------------------------------
-//  Генератор семантических строк (этап 7)
-// ---------------------------------------------------------------------------
-// Формулы — ровно те же, что в Python (semtask._build), в том же порядке
-// сложений: иначе контрольные суммы не сойдутся, и проверка «C++ получил ту
-// же таблицу» перестанет что-либо доказывать.
+// ==== semantic row generator (stage 7) ====
+// The formulas are exactly those of Python (semtask._build), with the same
+// addition order: otherwise the checksums diverge and "C++ got the same table"
+// proves nothing.
 //
-// Приманка: настоящий вектор случайного слова, взятого формулой (никакого
-// RNG), с пропуском всех слов строки. Формула обязана совпадать с Python
-// побайтово.
-static std::string wordName(const WordSpec& s, int id);          // определена ниже
-static const char* wordRoleName(int role) noexcept;              // определена ниже
+// Distractor: a real vector of a formula-chosen word (no RNG), skipping every
+// word of the row. The formula must match Python byte for byte.
+static std::string wordName(const WordSpec& s, int id);          // defined below
+static const char* wordRoleName(int role) noexcept;              // defined below
 
 static int semDistractor(int seed, int nWords, const int* bad, int nBad) {
     int d = static_cast<int>((static_cast<int64_t>(seed) * 7 + 13) %
@@ -2583,7 +2638,7 @@ static void forEachSemanticRow(const WordSpec& s, const WordLexicon& lex, Emit&&
     const float* rLt   = lex.at(wordRoleIndex(s, 7));
     const float* rRole[3] = {rSubj, rVerb, rObj};
 
-    // part(F) = S⊙r_s + V⊙r_v + O⊙r_o — одно утверждение, без клауз.
+    // part(F) = S*r_s + V*r_v + O*r_o - one statement, no clauses.
     auto fillPart = [&](float* dst, const int* tr) {
         const float* sv = lex.at(1 + tr[0]);
         const float* vv = lex.at(1 + tr[1]);
@@ -2598,9 +2653,9 @@ static void forEachSemanticRow(const WordSpec& s, const WordLexicon& lex, Emit&&
     };
 
     if (s.kind == "facts1") {
-        // 702 строки: один факт, три вопроса (кто / что делает / что).
-        // Приманка своя на каждую СТРОКУ (seed = номер строки), как в Python:
-        // `_distractor(t, ...)` вызывается в цикле по строкам, а не по фактам.
+        // 702 rows: one fact, three questions (who / does what / what).
+        // The distractor is per ROW (seed = row index), as in Python:
+        // _distractor(t, ...) is called in the row loop, not the fact loop.
         int rowIdx = 0;
         for (size_t t = 0; t < s.facts.size(); ++t) {
             const int* tr = s.facts[t].data();
@@ -2622,8 +2677,8 @@ static void forEachSemanticRow(const WordSpec& s, const WordLexicon& lex, Emit&&
     }
 
     if (s.kind == "facts2") {
-        // 1404 строки: два факта в суперпозиции, вопрос по каждой клаузе.
-        // Пара — та же, что _pair в Python: (t + n/2) % n.
+        // 1404 rows: two facts superposed, a question per clause.
+        // The pair is the same as _pair in Python: (t + n/2) % n.
         const int n = static_cast<int>(s.facts.size());
         std::vector<float> partB(W);
         std::vector<float> fact(W);
@@ -2660,7 +2715,7 @@ static void forEachSemanticRow(const WordSpec& s, const WordLexicon& lex, Emit&&
     }
 
     if (s.kind == "chain") {
-        // Цепочка A > B > C: две связки в одной строке, вопрос — кто средний.
+        // Chain A > B > C: two relations in one row, the question asks the middle.
         for (size_t t = 0; t < s.chains.size(); ++t) {
             const int a = s.chains[t][0], b = s.chains[t][1], c = s.chains[t][2];
             const float* sa = lex.at(1 + a);
@@ -2690,8 +2745,8 @@ static void forEachSemanticRow(const WordSpec& s, const WordLexicon& lex, Emit&&
     }
 
     if (s.kind == "analogy") {
-        // A − B + C = D. Входные слова исключаются из ответов: иначе ответом
-        // всегда был бы сам A (он ближе всего к A − B + C по построению).
+        // A - B + C = D. Input words are excluded from the answers, otherwise the
+        // answer would always be A itself (closest to A - B + C by construction).
         for (size_t t = 0; t < s.tuples.size(); ++t) {
             const auto& q = s.tuples[t];
             std::memcpy(row.data(), lex.at(1 + q[0]), W * sizeof(float));
@@ -2713,16 +2768,16 @@ static void forEachSemanticRow(const WordSpec& s, const WordLexicon& lex, Emit&&
     }
 }
 
-// Один вход для обоих генераторов: битово-вероятностные графы этапа 6 и
-// семантические этапа 7 отличаются только содержимым таблицы.
+// Single entry point for both generators: stage-6 bit/probability graphs and
+// stage-7 semantic graphs differ only in table content.
 template <typename Emit>
 static void forEachRow(const WordSpec& s, const WordLexicon& lex, Emit&& emit) {
     if (s.semantic()) forEachSemanticRow(s, lex, emit);
     else              forEachWordRow(s, lex, emit);
 }
 
-// Поиск ответа: argmax косинуса по всему лексикону. Возвращает лучший индекс,
-// его косинус и косинус второго по величине слова (нужен отрыв).
+// Answer lookup: cosine argmax over the whole lexicon. Returns the best index,
+// its cosine, and the runner-up cosine (needed for the margin).
 static void retrieveWord(const float* __restrict out, const WordLexicon& lex,
                          int& bestWord, float& bestCos, float& secondCos,
                          int target = -1, float* targetCos = nullptr,
@@ -2737,10 +2792,9 @@ static void retrieveWord(const float* __restrict out, const WordLexicon& lex,
     secondCos = -2.0f;
     for (int i = 0; i < lex.nWords; ++i) {
         const float* w = lex.word(i);
-        // Четыре независимых накопителя вместо одного: у сложения с плавающей
-        // точкой задержка 4 такта, и один acc держал бы конвейер впустую.
-        // Выигрыш здесь не «микрооптимизация»: поиск по 500 словам — это 99.9%
-        // времени решения, см. отчёт ниже.
+        // Four independent accumulators instead of one: fp add latency is ~4
+        // cycles, so a single accumulator stalls the pipeline. Not a micro-opt:
+        // the 500-word search is 99.9% of solve time (see the report below).
         float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f, d3 = 0.0f;
         size_t j = 0;
         for (; j + 4 <= W; j += 4) {
@@ -2753,8 +2807,8 @@ static void retrieveWord(const float* __restrict out, const WordLexicon& lex,
         const float dot = (d0 + d1) + (d2 + d3);
         float c = dot * inv / lex.wordNorm[static_cast<size_t>(i)];
         if (nExcl > 0) {
-            // Входные слова аналогии из ответов исключены — ровно как в Python,
-            // где им ставится косинус -2. Без этого «ответом» всегда был бы A.
+            // Input words of an analogy are excluded from the answers, exactly
+            // as in Python where they get cosine -2; else A would always win.
             bool skip = false;
             for (int k = 0; k < nExcl; ++k) if (i == excl[k]) { skip = true; break; }
             if (skip) c = -3.0f;
@@ -2781,12 +2835,12 @@ struct WordReport {
     double meanCos = 0.0;
     double minMargin = 1e9, medianMargin = 0.0;
     double sumX = 0.0, sumY = 0.0;
-    double secondsGraph = 0.0;   // только исполнение графа
-    double secondsFull = 0.0;    // граф + поиск по лексикону
+    double secondsGraph = 0.0;   // graph execution only
+    double secondsFull = 0.0;    // graph + lexicon search
     size_t repeatsGraph = 0, repeatsFull = 0;
 };
 
-// Исполнить словарный граф на полной таблице и замерить оба времени.
+// Run the word graph over the full table and time both phases.
 static WordReport runWordGraph(const LoadedGraph& lg, double minSeconds,
                                const WordLexicon& lex) {
     WordReport rep;
@@ -2798,7 +2852,7 @@ static WordReport runWordGraph(const LoadedGraph& lg, double minSeconds,
     std::vector<double> margins;
     margins.reserve(static_cast<size_t>(s.nRows()) + 1);
 
-    // ---- проход 1: качество и контрольные суммы ---------------------------
+    // ---- pass 1: quality and checksums ----
     forEachRow(s, lex, [&](const float* row, size_t nCh, const WordRowInfo& info) {
         for (size_t c = 0; c < nCh; ++c)
             for (size_t j = 0; j < W; ++j)
@@ -2813,9 +2867,9 @@ static WordReport runWordGraph(const LoadedGraph& lg, double minSeconds,
 
         ++rep.nRows;
         const bool ok = (best == info.answer);
-        // Косинус и отрыв считаются по ПРАВИЛЬНОМУ слову, а не по лучшему:
-        // иначе на ошибочной строке отрыв был бы положительным, и слабое место
-        // (например «brother − man + woman») выглядело бы уверенным ответом.
+        // Cosine and margin use the CORRECT word, not the best one: otherwise a
+        // wrong row would show a positive margin and a weak case (e.g.
+        // "brother - man + woman") would look confident.
         rep.meanCos += static_cast<double>(cosAnswer);
         const float maxOther = (best == info.answer) ? second : cos;
         margins.push_back(static_cast<double>(cosAnswer - maxOther));
@@ -2839,9 +2893,9 @@ static WordReport runWordGraph(const LoadedGraph& lg, double minSeconds,
         rep.medianMargin = margins[mid];
     }
 
-    // ---- проход 2: скорость графа без поиска ------------------------------
-    // Буфер из 64 строк: он целиком в кэше, поэтому измеряется именно работа
-    // узлов, а не пропускная способность памяти.
+    // ---- pass 2: graph speed without the search ----
+    // 64-row buffer, fully cache-resident, so this measures node work rather
+    // than memory bandwidth.
     const size_t nCh = static_cast<size_t>(s.nChannels());
     const size_t kBufRows = 64;
     std::vector<float> buf(kBufRows * nCh * W, 0.0f);
@@ -2870,7 +2924,7 @@ static WordReport runWordGraph(const LoadedGraph& lg, double minSeconds,
         if (sink == -1.0f) std::printf("");
     }
 
-    // ---- проход 3: граф + поиск, на полной таблице -----------------------
+    // ---- pass 3: graph + search over the full table ----
     {
         const auto t0 = std::chrono::steady_clock::now();
         double sink = 0.0;
@@ -2894,7 +2948,7 @@ static WordReport runWordGraph(const LoadedGraph& lg, double minSeconds,
     return rep;
 }
 
-// Режим --load: один обученный граф — структура, таблица истинности, вердикт.
+// --load: one trained graph - structure, truth table, verdict.
 struct Options {
     int      digits      = 4;
     size_t   examples    = 1000;
@@ -2905,9 +2959,21 @@ struct Options {
     int      popSize     = 64;
     int      generations = 20;
     bool     writeJson   = false;
-    bool     forceFloat  = false;         // --float: считать даже жёсткий граф на float
+    bool     forceFloat  = false;         // --float: run even a hard graph in float
     bool     help        = false;
-    std::vector<std::string> loadPaths;   // --load <файл>: исполнить обученные графы
+    std::vector<std::string> loadPaths;   // --load <file>: run trained graphs
+    std::string queryPath;                // --query <file>: arbitrary vectors -> word
+
+    // --- autoregressive generation ------------------------------------------
+    std::string generatePath;
+    std::string prompt          = "once upon a time";
+    int         genTokens       = 20;
+    int         sentences       = 0;
+    int         topK            = 5;
+    double      temperature     = 0.8;
+    double      repeatPenalty   = 1.12;
+    std::string generateOut;
+    bool        demo            = false;
 };
 
 static void printHelp() {
@@ -2932,6 +2998,19 @@ static void printHelp() {
         "                  из файла: точность решений + ошибка уверенности\n"
         "  --float         считать граф на float, даже если он целочисленный\n"
         "                  (нужно для честного сравнения двух исполнителей)\n"
+        "  --query FILE    Text-to-Concept: файл с готовыми векторами (JSON).\n"
+        "                  Исполняет необязательный граф и ищет ближайшее слово\n"
+        "                  по кодбуку этапа 7. Формат — docs/text_to_concept.md.\n"
+        "  --generate FILE автогенерация текста по графу Graph-GPT:\n"
+        "                  APPLY(M) на векторы контекста -> tanh -> ближайшее слово.\n"
+        "  --prompt TEXT   начальные слова для генерации (по умолчанию \"once upon a time\")\n"
+        "  --tokens N      сколько слов сгенерировать (по умолчанию 20)\n"
+        "  --temperature T температура сэмплирования: 0 — argmax, 1 — исходная (0.8)\n"
+        "  --top-k N       выбирать из N лучших слов (по умолчанию 5)\n"
+        "  --sentences N   остановиться после N предложений (0 — только по tokens)\n"
+        "  --repeat-penalty P  штраф за повтор слова в последних 8 токенах (1.12)\n"
+        "  --out FILE      записать текст и статистику в JSON\n"
+        "  --demo          длинная демонстрация: 140 токенов, 8 предложений\n"
         "  --help          эта справка\n");
 }
 
@@ -2980,6 +3059,46 @@ static bool parseArgs(int argc, char** argv, Options& opt) {
                 return false;
             }
             opt.loadPaths.push_back(argv[++i]);
+        } else if (arg == "--query") {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "После --query нужен путь к файлу\n");
+                return false;
+            }
+            opt.queryPath = argv[++i];
+        } else if (arg == "--generate") {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "После --generate нужен путь к графу\n");
+                return false;
+            }
+            opt.generatePath = argv[++i];
+        } else if (arg == "--prompt") {
+            if (i + 1 >= argc) return false;
+            opt.prompt = argv[++i];
+        } else if (arg == "--tokens") {
+            int v = 0;
+            if (!value(v) || v < 1) return false;
+            opt.genTokens = std::min(v, 4000);
+        } else if (arg == "--sentences") {
+            int v = 0;
+            if (!value(v) || v < 0) return false;
+            opt.sentences = v;
+        } else if (arg == "--top-k" || arg == "--topk") {
+            int v = 0;
+            if (!value(v) || v < 1) return false;
+            opt.topK = v;
+        } else if (arg == "--temperature") {
+            if (i + 1 >= argc) return false;
+            opt.temperature = std::atof(argv[++i]);
+            if (!(opt.temperature > 0.0)) opt.temperature = 0.01;
+        } else if (arg == "--repeat-penalty") {
+            if (i + 1 >= argc) return false;
+            opt.repeatPenalty = std::atof(argv[++i]);
+            if (opt.repeatPenalty < 1.0) opt.repeatPenalty = 1.0;
+        } else if (arg == "--out") {
+            if (i + 1 >= argc) return false;
+            opt.generateOut = argv[++i];
+        } else if (arg == "--demo") {
+            opt.demo = true;
         } else {
             std::fprintf(stderr, "Неизвестный параметр: %s (см. --help)\n", arg.c_str());
             return false;
@@ -2988,9 +3107,7 @@ static bool parseArgs(int argc, char** argv, Options& opt) {
     return true;
 }
 
-// ---------------------------------------------------------------------------
-// Режим --load: исполнить обученные графы и проверить их на таблице истинности.
-// ---------------------------------------------------------------------------
+// ==== --load: run trained graphs against the task truth table ====
 struct LoadEntry {
     std::string task;
     std::string file;
@@ -3004,29 +3121,29 @@ struct LoadEntry {
     bool        isFloat     = false;
     double      examplesPerSec = 0.0;
     bool        solved      = false;
-    // Концепт-режим: уверенность — число, а не бит, поэтому кроме точности
-    // решений важна ошибка уверенности.
+    // Concept mode: confidence is a number, not a bit, so confidence error
+    // matters as much as decision accuracy.
     bool        isConcept   = false;
     int         width       = 0;
     double      mae         = 0.0;
     double      maxErr      = 0.0;
-    double      tableSumX   = 0.0;   // контрольная сумма таблицы C++
+    double      tableSumX   = 0.0;   // C++ table checksum
     double      tableSumY   = 0.0;
-    // Словарный режим: ответ — слово из лексикона, поэтому важны не только
-    // точность, но и косинус (он же «уверенность») и размер лексикона.
+    // Word mode: the answer is a lexicon word, so cosine (confidence) and
+    // lexicon size matter too, not just accuracy.
     bool        isWord      = false;
     int         nWords      = 0;
     std::string lexiconKind;
     double      meanCos     = 0.0;
     double      minMargin   = 0.0;
-    // Частичное решение: не 100%, но и не провал. Бывает только у аналогий, где
-    // потолок задаёт геометрия GloVe: «brother − man + woman» даёт «daughter»,
-    // потому что в самом пространстве daughter ближе к разности, чем sister.
+    // Partial success: not 100%, not a failure. Only analogies hit this, where
+    // GloVe geometry sets the ceiling: "brother - man + woman" gives "daughter"
+    // because daughter is genuinely closer to that difference than sister.
     bool        partial     = false;
 };
 
-// Ширина строки в символах, а не в байтах: printf("%-10s") считает байты и
-// разъезжается на кириллице (одна буква — два байта в UTF-8).
+// Width in characters, not bytes: printf("%-10s") counts bytes and misaligns on
+// Cyrillic (two bytes per letter in UTF-8).
 static size_t displayWidth(const std::string& s) {
     size_t w = 0;
     for (const unsigned char c : s) if ((c & 0xC0) != 0x80) ++w;
@@ -3100,7 +3217,7 @@ static bool writeLoadResults(const std::filesystem::path& path,
     return static_cast<bool>(f);
 }
 
-// Печатает структуру графа в виде «индекс  ОПЕРАЦИЯ входы».
+// Prints graph structure as "index OP inputs".
 static void printStructure(const Graph& g) {
     for (size_t i = 0; i < g.nodes.size(); ++i) {
         const Node& n = g.nodes[i];
@@ -3122,7 +3239,7 @@ static void printStructure(const Graph& g) {
     }
 }
 
-// Сколько узлов в графе требуют float-исполнения.
+// Number of nodes that require float execution.
 static size_t countSoftNodes(const Graph& g) {
     size_t k = 0;
     for (const Node& n : g.nodes) if (isSoftOp(n.op)) ++k;
@@ -3147,8 +3264,8 @@ static bool loadOneGraph(const std::filesystem::path& path, const Options& opt,
         std::fprintf(stderr, "ОШИБКА загрузки: %s\n\n", err.c_str());
         return false;
     }
-    // Концепт-граф живёт по другим правилам: у него нет таблицы истинности,
-    // зато есть уверенности. Поэтому и печать, и проверка — отдельные.
+    // Concept graphs follow different rules: no truth table, but confidences, so
+    // printing and checking are separate paths.
     if (lg.isConcept) {
         std::printf("    задача:     %s\n", lg.task.c_str());
         return loadOneConceptGraph(lg, path, opt, index, entry);
@@ -3207,8 +3324,8 @@ static bool loadOneGraph(const std::filesystem::path& path, const Options& opt,
         std::vector<float>   fout(static_cast<size_t>(lg.nOutputs), 0.0f);
         std::vector<float>   fin(static_cast<size_t>(tt.nInputs), 0.0f);
 
-        // У add8 таблица — 65 536 строк. Печатать её целиком бессмысленно,
-        // поэтому на экран идёт начало, а полная сверка считается ниже.
+        // add8 has 65536 rows. Printing all of them is pointless, so only the
+        // head goes to the screen and the full comparison is computed below.
         const size_t show = std::min<size_t>(16, tt.rows.size());
         for (size_t r = 0; r < show; ++r) {
             std::string in;
@@ -3292,12 +3409,10 @@ static bool loadOneGraph(const std::filesystem::path& path, const Options& opt,
     return entry.solved;
 }
 
-// ---------------------------------------------------------------------------
-//  Печать концепт-графа
-// ---------------------------------------------------------------------------
-// Обратное декодирование канала: какой концепт и с какой уверенностью в нём
-// записан. Это независимая проверка таблицы — если декодер вернул те же
-// индексы, что задумывал генератор, значит строка действительно закодирована.
+// ==== concept graph printing ====
+// Inverse channel decoding: which concept is stored and with what confidence.
+// This is an independent table check: if the decoder returns the indices the
+// generator intended, the row really is encoded correctly.
 static void decodeChannel(const float* ch, int width, int nConcepts,
                           int& concept, double& conf) {
     concept = 0;
@@ -3339,7 +3454,7 @@ static void printConceptStructure(const LoadedGraph& lg) {
 
 static bool loadOneConceptGraph(const LoadedGraph& lg, const std::filesystem::path& path,
                                 const Options& opt, size_t index, LoadEntry& entry) {
-    (void)index;   // заголовок с номером графа уже напечатан вызывающим
+    (void)index;   // the caller already printed the graph header
     const Graph& g = lg.graph;
 
     std::printf("    режим:      концепт-пространство (значение узла — вектор)\n");
@@ -3381,7 +3496,7 @@ static bool loadOneConceptGraph(const LoadedGraph& lg, const std::filesystem::pa
                 tt.sumX, tt.sumY);
     std::printf("      (эти же числа печатает Python — так видно, что таблица одна)\n\n");
 
-    // Образец строк с обратным декодированием каналов.
+    // Sample rows with inverse channel decoding.
     std::printf("      %-10s %-5s  %s\n", "вид", "глуб", "каналы -> ожидание");
     const size_t show = std::min<size_t>(8, tt.nRows);
     static const char* kKinds[] = {"mp", "mt", "neg_query", "neg_rule"};
@@ -3413,8 +3528,8 @@ static bool loadOneConceptGraph(const LoadedGraph& lg, const std::filesystem::pa
     entry.correctBits = rep.correct;
     entry.totalBits   = rep.nRows;
     entry.isFloat     = true;
-    // Значения каналов — числа из [-1, 1], а не биты: в отчёте это должно быть
-    // видно, иначе JSON утверждает про граф неправду.
+    // Channel values are numbers in [-1,1], not bits; the report must say so or
+    // the JSON misrepresents the graph.
     entry.booleanOnly = false;
     entry.isConcept   = true;
     entry.width       = lg.width;
@@ -3443,9 +3558,7 @@ static bool loadOneConceptGraph(const LoadedGraph& lg, const std::filesystem::pa
     return entry.solved;
 }
 
-// ---------------------------------------------------------------------------
-//  Печать словарного графа
-// ---------------------------------------------------------------------------
+// ==== word graph printing ====
 static std::string wordName(const WordSpec& s, int id) {
     if (id >= 0 && static_cast<size_t>(id) < s.words.size())
         return s.words[static_cast<size_t>(id)];
@@ -3485,7 +3598,7 @@ static void printWordStructure(const LoadedGraph& lg) {
                 lg.wordSpec.nWords);
 }
 
-// Первые `show` строк таблицы, прогнанные через граф: фраза, вопрос, ответ.
+// The first show table rows through the graph: phrase, question, answer.
 static void printWordExamples(const LoadedGraph& lg, const WordLexicon& lex, size_t show) {
     const WordSpec& s = lg.wordSpec;
     const Graph& g = lg.graph;
@@ -3678,8 +3791,8 @@ static int runLoadMode(const Options& opt) {
                                          opt, i + 1, entry);
         entries.push_back(entry);
         if (entry.partial) anyPartial = true;
-        // «Нерешённым» считаем только провал: частичное решение (аналогии на
-        // 90.74%) — известный предел геометрии, он описан в документации.
+        // Only a hard failure counts as unsolved: a partial result (analogies at
+        // 90.74%) is a known geometry limit, documented in the docs.
         if (!solved && !entry.partial) allSolved = false;
     }
 
@@ -3734,6 +3847,777 @@ static int runLoadMode(const Options& opt) {
     return allSolved ? 0 : 1;
 }
 
+// ==== --query: Text-to-Concept - vectors in, word out ====
+//
+// Division of labour is deliberate: Python does only what C++ lacks (MiniLM and
+// the linear projection), C++ does what only it can: run the trained graph on
+// vectors and find the nearest word in the stage-7 codebook (2000 x 512). No
+// network weights in the core.
+//
+// Request format (JSON):
+// {
+//   "codebook": "results/semantic/glove100-dense-w512.f32",
+//   "width": 512, "n_words": 2000, "n_roles": 8,
+//   "channels": [[...], ...],                 // width numbers per channel
+//   "graph": "results/graphs/analogy.json",   // optional
+//   "exclude": [502, 500, 501],               // word ids excluded from answers
+//   "top": 5, "min_ms": 20,
+//   "out": "results/translate/last_cpp_result.json"
+// }
+//
+// Without a graph the answer is searched from channel 0. With a graph, channels
+// feed its inputs in the same order as the graph's own "channels" field.
+
+struct QueryHit {
+    int   id  = 0;
+    float cos = -2.0f;
+};
+
+static std::string jsonQuoted(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 2);
+    out.push_back('"');
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof buf, "\\u%04x", static_cast<unsigned>(c));
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+// Cosine over the whole lexicon, top-k. Separate from retrieveWord, which only
+// tracks best and runner-up; the interface needs the full list.
+static void retrieveTopK(const float* __restrict out, const WordLexicon& lex, int k,
+                         const std::vector<int>& excl, std::vector<QueryHit>& hits) {
+    const size_t W = static_cast<size_t>(lex.width);
+    float norm = 0.0f;
+    for (size_t j = 0; j < W; ++j) norm += out[j] * out[j];
+    const float inv = 1.0f / (std::sqrt(norm) + 1e-12f);
+
+    hits.clear();
+    hits.reserve(static_cast<size_t>(lex.nWords));
+    for (int i = 0; i < lex.nWords; ++i) {
+        const float* w = lex.word(i);
+        float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f, d3 = 0.0f;
+        size_t j = 0;
+        for (; j + 4 <= W; j += 4) {
+            d0 += out[j]     * w[j];
+            d1 += out[j + 1] * w[j + 1];
+            d2 += out[j + 2] * w[j + 2];
+            d3 += out[j + 3] * w[j + 3];
+        }
+        for (; j < W; ++j) d0 += out[j] * w[j];
+        float c = ((d0 + d1) + (d2 + d3)) * inv / lex.wordNorm[static_cast<size_t>(i)];
+        for (int e : excl) if (e == i) { c = -3.0f; break; }
+        hits.push_back({i, c});
+    }
+    const int take = std::max(0, std::min(k, static_cast<int>(hits.size())));
+    std::partial_sort(hits.begin(), hits.begin() + take, hits.end(),
+                      [](const QueryHit& a, const QueryHit& b) { return a.cos > b.cos; });
+    hits.resize(static_cast<size_t>(take));
+}
+
+static bool readCodebookMeta(const std::string& codebook, WordSpec& s, std::string& err) {
+    // Metadata sits alongside: glove100-dense-w512.f32 -> ...-w512.json.
+    std::string meta = codebook;
+    const size_t dot = meta.rfind(".f32");
+    if (dot == std::string::npos) { err = "кодбук должен иметь расширение .f32"; return false; }
+    meta.replace(dot, 4, ".json");
+
+    std::filesystem::path mp;
+    if (!findRelative(meta, std::string(), mp)) {
+        err = "не найден JSON-паспорт кодбука: " + meta;
+        return false;
+    }
+    std::string text;
+    if (!readTextFile(mp, text)) { err = "не удалось прочитать " + mp.string(); return false; }
+    JsonValue root;
+    JsonParser parser(text);
+    if (!parser.parse(root)) { err = "JSON " + mp.string() + ": " + parser.error(); return false; }
+
+    const JsonValue* cx  = root.find("checksum_x");
+    const JsonValue* ca  = root.find("checksum_abs");
+    if (cx && cx->type == JsonValue::Type::Number &&
+        ca && ca->type == JsonValue::Type::Number) {
+        s.vectorsSum    = cx->number;
+        s.vectorsSumAbs = ca->number;
+        s.verifyVectors = true;
+    } else {
+        s.verifyVectors = false;
+    }
+
+    const JsonValue* words = root.find("words");
+    if (words && words->type == JsonValue::Type::Array) {
+        s.words.clear();
+        for (const JsonValue& w : words->items) s.words.push_back(w.text);
+    }
+    return true;
+}
+
+static int runQueryMode(const Options& opt) {
+    std::printf("======================================================================\n");
+    std::printf("  TEXT-TO-CONCEPT (C++) — векторы -> граф -> слово\n");
+    std::printf("======================================================================\n\n");
+
+    std::filesystem::path reqPath;
+    if (!findRelative(opt.queryPath, std::string(), reqPath)) {
+        std::fprintf(stderr, "ОШИБКА: не найден файл запроса: %s\n", opt.queryPath.c_str());
+        return 1;
+    }
+    std::string reqText;
+    if (!readTextFile(reqPath, reqText)) {
+        std::fprintf(stderr, "ОШИБКА: не удалось прочитать %s\n", reqPath.string().c_str());
+        return 1;
+    }
+    JsonValue req;
+    JsonParser parser(reqText);
+    if (!parser.parse(req)) {
+        std::fprintf(stderr, "ОШИБКА JSON: %s\n", parser.error().c_str());
+        return 1;
+    }
+    if (req.type != JsonValue::Type::Object) {
+        std::fprintf(stderr, "ОШИБКА: корень запроса должен быть объектом\n");
+        return 1;
+    }
+
+    const JsonValue* codebook = req.find("codebook");
+    if (!codebook || codebook->type != JsonValue::Type::String) {
+        std::fprintf(stderr, "ОШИБКА: в запросе нет строки \"codebook\"\n");
+        return 1;
+    }
+
+    WordSpec s;
+    s.lexicon = "glove100-dense";
+    s.path    = reqPath.string();
+    s.vectors = codebook->text;
+
+    const JsonValue* widthV  = req.find("width");
+    const JsonValue* nWordsV = req.find("n_words");
+    const JsonValue* nRolesV = req.find("n_roles");
+    s.width  = (widthV  && widthV->type  == JsonValue::Type::Number) ? static_cast<int>(widthV->number)  : 512;
+    s.nWords = (nWordsV && nWordsV->type == JsonValue::Type::Number) ? static_cast<int>(nWordsV->number) : 2000;
+    s.nRoles = (nRolesV && nRolesV->type == JsonValue::Type::Number) ? static_cast<int>(nRolesV->number) : 8;
+    if (s.width < 2 || s.width > 4096 || s.nWords < 1 || s.nRoles < 0) {
+        std::fprintf(stderr, "ОШИБКА: некорректные width/n_words/n_roles\n");
+        return 1;
+    }
+
+    std::string err;
+    if (!readCodebookMeta(s.vectors, s, err)) {
+        std::fprintf(stderr, "ОШИБКА: %s\n", err.c_str());
+        return 1;
+    }
+
+    // Words in the request override the metadata file, so labels can be swapped
+    // without rewriting it. They must still cover n_words.
+    const JsonValue* reqWords = req.find("words");
+    if (reqWords && reqWords->type == JsonValue::Type::Array) {
+        s.words.clear();
+        for (const JsonValue& w : reqWords->items) s.words.push_back(w.text);
+    }
+    if (static_cast<int>(s.words.size()) < s.nWords) {
+        std::fprintf(stderr, "ОШИБКА: в паспорте кодбука %zu слов, а n_words=%d\n",
+                     s.words.size(), s.nWords);
+        return 1;
+    }
+
+    const auto tLoad0 = std::chrono::steady_clock::now();
+    WordLexicon lex;
+    if (!loadSemanticLexicon(s, lex, err)) {
+        std::fprintf(stderr, "ОШИБКА: %s\n", err.c_str());
+        return 1;
+    }
+
+    // ---- channels ----
+    const size_t W = static_cast<size_t>(s.width);
+    std::vector<float> channelData;
+    size_t nCh = 0;
+    const JsonValue* chs = req.find("channels");
+    const JsonValue* vec = req.find("vector");
+    if (chs && chs->type == JsonValue::Type::Array && !chs->items.empty()) {
+        nCh = chs->items.size();
+        channelData.assign(nCh * W, 0.0f);
+        for (size_t c = 0; c < nCh; ++c) {
+            const JsonValue& item = chs->items[c];
+            if (item.type != JsonValue::Type::Array || item.items.size() != W) {
+                std::fprintf(stderr, "ОШИБКА: канал %zu должен быть массивом из %zu чисел\n", c, W);
+                return 1;
+            }
+            for (size_t j = 0; j < W; ++j) {
+                channelData[c * W + j] = static_cast<float>(item.items[j].number);
+            }
+        }
+    } else if (vec && vec->type == JsonValue::Type::Array) {
+        if (vec->items.size() != W) {
+            std::fprintf(stderr, "ОШИБКА: vector должен содержать %zu чисел\n", W);
+            return 1;
+        }
+        nCh = 1;
+        channelData.resize(W);
+        for (size_t j = 0; j < W; ++j) channelData[j] = static_cast<float>(vec->items[j].number);
+    } else {
+        std::fprintf(stderr, "ОШИБКА: нужен \"channels\" (массив каналов) или \"vector\"\n");
+        return 1;
+    }
+
+    // ---- optional graph ----
+    LoadedGraph lg;
+    bool hasGraph = false;
+    std::string graphLabel = "нет (поиск по первому каналу)";
+    const JsonValue* graphV = req.find("graph");
+    if (graphV && graphV->type == JsonValue::Type::String && !graphV->text.empty()) {
+        std::filesystem::path gp;
+        if (!findRelative(graphV->text, reqPath.string(), gp)) {
+            std::fprintf(stderr, "ОШИБКА: не найден граф: %s\n", graphV->text.c_str());
+            return 1;
+        }
+        if (!loadDiffGraph(gp, lg, err)) {
+            std::fprintf(stderr, "ОШИБКА загрузки графа: %s\n", err.c_str());
+            return 1;
+        }
+        if (!lg.isWord) {
+            std::fprintf(stderr, "ОШИБКА: --query принимает только графы mode=word\n");
+            return 1;
+        }
+        if (lg.wordSpec.width != s.width) {
+            std::fprintf(stderr, "ОШИБКА: ширина графа %d не равна ширине кодбука %d\n",
+                         lg.wordSpec.width, s.width);
+            return 1;
+        }
+        if (lg.graph.outputs.empty()) {
+            std::fprintf(stderr, "ОШИБКА: у графа нет выходов\n");
+            return 1;
+        }
+        if (lg.graph.inputs.size() != nCh) {
+            std::fprintf(stderr, "ОШИБКА: у графа %zu входов, а каналов %zu\n",
+                         lg.graph.inputs.size(), nCh);
+            return 1;
+        }
+        hasGraph = true;
+        graphLabel = lg.task + " (" + std::to_string(lg.graph.nodeCount()) + " узлов)";
+        std::printf("    граф:       %s\n", gp.string().c_str());
+    }
+
+    std::printf("    каналов:    %zu × %d\n", nCh, s.width);
+    std::printf("    граф:       %s\n", graphLabel.c_str());
+
+    // ---- exclusions and top-k ----
+    std::vector<int> excl;
+    const JsonValue* exV = req.find("exclude");
+    if (exV && exV->type == JsonValue::Type::Array) {
+        for (const JsonValue& e : exV->items) {
+            if (e.type == JsonValue::Type::Number) {
+                const int id = static_cast<int>(e.number);
+                if (id >= 0 && id < s.nWords) excl.push_back(id);
+            }
+        }
+    }
+    const JsonValue* topV = req.find("top");
+    int topK = (topV && topV->type == JsonValue::Type::Number) ? static_cast<int>(topV->number) : 5;
+    topK = std::max(1, std::min(topK, s.nWords));
+
+    const JsonValue* minV = req.find("min_ms");
+    double minMs = (minV && minV->type == JsonValue::Type::Number) ? minV->number : 20.0;
+    minMs = std::max(1.0, std::min(minMs, 5000.0));
+    const double minSeconds = minMs / 1000.0;
+
+    // ---- execution ----
+    std::vector<float> values;
+    if (hasGraph) values.assign(lg.graph.nodes.size() * W, 0.0f);
+    const float* outVec = channelData.data();
+    if (hasGraph) {
+        executeConceptInto(lg.graph, W, channelData.data(), values.data());
+        outVec = values.data() + static_cast<size_t>(lg.graph.outputs[0]) * W;
+    }
+
+    std::vector<QueryHit> hits;
+    retrieveTopK(outVec, lex, topK, excl, hits);
+
+    // ---- timing ----
+    // Three numbers: graph only, search only, graph+search. The first shows the
+    // structure is nearly free; the second that 2000x512 cosines cost more.
+    double graphUs = 0.0, readoutUs = 0.0, totalUs = 0.0;
+    size_t repsGraph = 0, repsReadout = 0, repsTotal = 0;
+    auto elapsed = [](const std::chrono::steady_clock::time_point& t0) {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+
+    if (hasGraph) {
+        const auto t0 = std::chrono::steady_clock::now();
+        float sink = 0.0f;
+        do {
+            executeConceptInto(lg.graph, W, channelData.data(), values.data());
+            sink += values[static_cast<size_t>(lg.graph.outputs[0]) * W];
+            ++repsGraph;
+        } while (elapsed(t0) < minSeconds);
+        graphUs = elapsed(t0) * 1e6 / static_cast<double>(repsGraph);
+        if (sink == -1.0f) std::printf("");
+    }
+
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        int best = 0;
+        float cos = 0.0f, second = 0.0f;
+        double sink = 0.0;
+        const int* exPtr = excl.empty() ? nullptr : excl.data();
+        do {
+            retrieveWord(outVec, lex, best, cos, second, -1, nullptr,
+                         exPtr, static_cast<int>(excl.size()));
+            sink += static_cast<double>(cos);
+            ++repsReadout;
+        } while (elapsed(t0) < minSeconds);
+        readoutUs = elapsed(t0) * 1e6 / static_cast<double>(repsReadout);
+        if (sink == -1.0) std::printf("");
+    }
+
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        int best = 0;
+        float cos = 0.0f, second = 0.0f;
+        double sink = 0.0;
+        const int* exPtr = excl.empty() ? nullptr : excl.data();
+        do {
+            if (hasGraph) executeConceptInto(lg.graph, W, channelData.data(), values.data());
+            retrieveWord(outVec, lex, best, cos, second, -1, nullptr,
+                         exPtr, static_cast<int>(excl.size()));
+            sink += static_cast<double>(cos);
+            ++repsTotal;
+        } while (elapsed(t0) < minSeconds);
+        totalUs = elapsed(t0) * 1e6 / static_cast<double>(repsTotal);
+        if (sink == -1.0) std::printf("");
+    }
+
+    const double loadMs = elapsed(tLoad0) * 1e3;
+
+    auto wordName = [&](int id) -> std::string {
+        if (id >= 0 && static_cast<size_t>(id) < s.words.size()) return s.words[static_cast<size_t>(id)];
+        return "#" + std::to_string(id);
+    };
+
+    std::printf("\n    топ-%d:\n", topK);
+    for (size_t i = 0; i < hits.size(); ++i) {
+        std::printf("      %zu. %-18s cos=%+.4f\n", i + 1, wordName(hits[i].id).c_str(),
+                    static_cast<double>(hits[i].cos));
+    }
+    std::printf("\n    время (на один запрос, без загрузки кодбука):\n");
+    std::printf("      граф:      %8.2f µs\n", graphUs);
+    std::printf("      поиск:     %8.2f µs\n", readoutUs);
+    std::printf("      граф+поиск:%8.2f µs\n", totalUs);
+    std::printf("      загрузка:  %8.2f ms\n", loadMs);
+
+    // ---- JSON for Python ----
+    const JsonValue* outV = req.find("out");
+    if (outV && outV->type == JsonValue::Type::String && !outV->text.empty()) {
+        std::string j = "{\n";
+        j += "  \"ok\": true,\n";
+        j += "  \"engine\": \"graph_evolve.cpp\",\n";
+        j += "  \"mode\": \"query\",\n";
+        j += "  \"codebook\": " + jsonQuoted(s.vectors) + ",\n";
+        j += "  \"graph\": ";
+        if (hasGraph && graphV) j += jsonQuoted(graphV->text); else j += "null";
+        j += ",\n";
+        j += "  \"width\": " + std::to_string(s.width) + ",\n";
+        j += "  \"n_words\": " + std::to_string(s.nWords) + ",\n";
+        j += "  \"n_channels\": " + std::to_string(nCh) + ",\n";
+        j += "  \"exclude\": [";
+        for (size_t i = 0; i < excl.size(); ++i) j += (i ? ", " : "") + std::to_string(excl[i]);
+        j += "],\n";
+        j += "  \"top\": [";
+        for (size_t i = 0; i < hits.size(); ++i) {
+            j += i ? ",\n    " : "\n    ";
+            j += "{\"id\": " + std::to_string(hits[i].id) + ", \"word\": " +
+                 jsonQuoted(wordName(hits[i].id)) + ", \"cos\": " +
+                 std::to_string(static_cast<double>(hits[i].cos)) + "}";
+        }
+        j += hits.empty() ? "],\n" : "\n  ],\n";
+        if (!hits.empty()) {
+            j += "  \"best\": {\"id\": " + std::to_string(hits[0].id) + ", \"word\": " +
+                 jsonQuoted(wordName(hits[0].id)) + ", \"cos\": " +
+                 std::to_string(static_cast<double>(hits[0].cos)) + "},\n";
+        } else {
+            j += "  \"best\": null,\n";
+        }
+        const float secondCos = hits.size() > 1 ? hits[1].cos : -2.0f;
+        const float margin = hits.size() > 1 ? hits[0].cos - secondCos : 0.0f;
+        j += "  \"second_cos\": " + std::to_string(static_cast<double>(secondCos)) + ",\n";
+        j += "  \"margin\": " + std::to_string(static_cast<double>(margin)) + ",\n";
+        j += "  \"timing_us\": {\"graph\": " + std::to_string(graphUs) +
+             ", \"readout\": " + std::to_string(readoutUs) +
+             ", \"total\": " + std::to_string(totalUs) + "},\n";
+        j += "  \"repeats\": {\"graph\": " + std::to_string(repsGraph) +
+             ", \"readout\": " + std::to_string(repsReadout) +
+             ", \"total\": " + std::to_string(repsTotal) + "},\n";
+        j += "  \"load_ms\": " + std::to_string(loadMs) + "\n";
+        j += "}\n";
+
+        std::ofstream f(outV->text, std::ios::binary);
+        if (!f) {
+            std::fprintf(stderr, "ОШИБКА: не удалось записать %s\n", outV->text.c_str());
+            return 1;
+        }
+        f << j;
+        if (!f) {
+            std::fprintf(stderr, "ОШИБКА: запись %s не удалась\n", outV->text.c_str());
+            return 1;
+        }
+        std::printf("\n    JSON: %s\n", outV->text.c_str());
+    }
+
+    std::printf("======================================================================\n");
+    return 0;
+}
+
+// Graph-GPT: one graph execution per token. The last `order` words are
+// transitioned, biased, tanh-ed and matched by cosine; sampling is post-readout,
+// so temperature never changes the graph.
+
+static constexpr int PAD_ID = 0;
+static constexpr int BOS_ID = 1;
+static constexpr int UNK_ID = 2;
+static constexpr int EOS_ID = 3;
+
+// Same tokenization as the Python trainer: words (with inner apostrophes) and
+// sentence punctuation. Everything else is a separator.
+static std::vector<std::string> promptTokens(const std::string& text) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (const char raw : text) {
+        const unsigned char c = static_cast<unsigned char>(raw);
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+            cur.push_back(static_cast<char>(c | 0x20));
+            continue;
+        }
+        if (c == '\'' && !cur.empty()) { cur.push_back('\''); continue; }
+        if (!cur.empty()) { out.push_back(cur); cur.clear(); }
+        if (c == '.' || c == ',' || c == '!' || c == '?' || c == ';' || c == ':') {
+            out.emplace_back(1, static_cast<char>(c));
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
+static std::string detokenizeCpp(const std::vector<std::string>& tokens) {
+    std::string out;
+    bool capitalize = true;
+    const std::string punct = ".,!?;:";
+    for (const std::string& tok : tokens) {
+        if (tok.size() == 1 && punct.find(tok[0]) != std::string::npos) {
+            if (!out.empty() && out.back() == ' ') out.pop_back();
+            out += tok;
+            capitalize = (tok == "." || tok == "!" || tok == "?");
+            continue;
+        }
+        std::string word = tok;
+        if (word == "i") {
+            word = "I";
+        } else if (capitalize && !word.empty()) {
+            word[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(word[0])));
+        }
+        capitalize = false;
+        if (!out.empty() && out.back() != ' ' && out.back() != '\n') out.push_back(' ');
+        out += word;
+    }
+    return out;
+}
+
+static bool loadGenerateParams(const WordSpec& ws, const std::filesystem::path& graphPath,
+                               ParamStore& ps, std::string& err) {
+    const size_t W = static_cast<size_t>(ws.width);
+    for (const std::string& rel : ws.matrixPaths) {
+        std::filesystem::path path;
+        if (!findRelative(rel, graphPath.string(), path)) {
+            err = "не найден файл матрицы: " + rel;
+            return false;
+        }
+        std::vector<float> raw;
+        if (!readFloatFile(path, W * W, raw)) {
+            err = "матрица не того размера: " + path.string();
+            return false;
+        }
+        // Python stores [in][out]; the executor needs contiguous [out][in] rows.
+        std::vector<float> mat(W * W);
+        for (size_t i = 0; i < W; ++i) {
+            for (size_t j = 0; j < W; ++j) mat[j * W + i] = raw[i * W + j];
+        }
+        ps.matrices.push_back(std::move(mat));
+    }
+    for (const std::string& rel : ws.biasPaths) {
+        std::filesystem::path path;
+        if (!findRelative(rel, graphPath.string(), path)) {
+            err = "не найден файл bias: " + rel;
+            return false;
+        }
+        std::vector<float> vec;
+        if (!readFloatFile(path, W, vec)) {
+            err = "bias не того размера: " + path.string();
+            return false;
+        }
+        ps.vectors.push_back(std::move(vec));
+    }
+    return true;
+}
+
+static int runGenerateMode(const Options& opt) {
+    std::printf("======================================================================\n");
+    std::printf("  GRAPH-GPT (C++) — переходы по графу, слово за словом\n");
+    std::printf("======================================================================\n\n");
+
+    std::filesystem::path graphPath;
+    if (!findRelative(opt.generatePath, std::string(), graphPath)) {
+        std::fprintf(stderr, "ОШИБКА: не найден граф: %s\n", opt.generatePath.c_str());
+        return 1;
+    }
+    LoadedGraph lg;
+    std::string err;
+    if (!loadDiffGraph(graphPath, lg, err)) {
+        std::fprintf(stderr, "ОШИБКА загрузки графа: %s\n", err.c_str());
+        return 1;
+    }
+    if (!lg.isGenerate) {
+        std::fprintf(stderr, "ОШИБКА: --generate принимает только графы mode=generate\n");
+        return 1;
+    }
+
+    WordSpec& ws = lg.wordSpec;
+    std::filesystem::path cbPath;
+    if (!findRelative(ws.vectors, graphPath.string(), cbPath)) {
+        std::fprintf(stderr, "ОШИБКА: не найден кодбук: %s\n", ws.vectors.c_str());
+        return 1;
+    }
+    ws.vectors = cbPath.string();
+    if (!readCodebookMeta(ws.vectors, ws, err)) {
+        std::fprintf(stderr, "ОШИБКА: %s\n", err.c_str());
+        return 1;
+    }
+    WordLexicon lex;
+    if (!loadSemanticLexicon(ws, lex, err)) {
+        std::fprintf(stderr, "ОШИБКА: %s\n", err.c_str());
+        return 1;
+    }
+    if (!loadGenerateParams(ws, graphPath, lg.params, err)) {
+        std::fprintf(stderr, "ОШИБКА: %s\n", err.c_str());
+        return 1;
+    }
+
+    for (const Node& nd : lg.graph.nodes) {
+        if (nd.op == Op::Mat &&
+            (nd.in[1] < 0 || static_cast<size_t>(nd.in[1]) >= lg.params.matrices.size())) {
+            std::fprintf(stderr, "ОШИБКА: MAT ссылается на отсутствующую матрицу %d\n", nd.in[1]);
+            return 1;
+        }
+        if (nd.op == Op::Bias &&
+            (nd.in[1] < 0 || static_cast<size_t>(nd.in[1]) >= lg.params.vectors.size())) {
+            std::fprintf(stderr, "ОШИБКА: BIAS ссылается на отсутствующий вектор %d\n", nd.in[1]);
+            return 1;
+        }
+    }
+
+    std::unordered_map<std::string, int> wordId;
+    wordId.reserve(static_cast<size_t>(ws.nWords) * 2);
+    for (int i = 0; i < ws.nWords && static_cast<size_t>(i) < ws.words.size(); ++i) {
+        wordId.emplace(ws.words[static_cast<size_t>(i)], i);
+    }
+
+    std::vector<int> seed;
+    const std::vector<std::string> promptWords = promptTokens(opt.prompt);
+    for (const std::string& tok : promptWords) {
+        const auto it = wordId.find(tok);
+        if (it == wordId.end()) {
+            std::fprintf(stderr, "ОШИБКА: слова \"%s\" нет в словаре модели\n", tok.c_str());
+            return 1;
+        }
+        seed.push_back(it->second);
+    }
+
+    const size_t W = static_cast<size_t>(ws.width);
+    const int order = ws.order;
+    const size_t nCh = static_cast<size_t>(order);
+    std::vector<float> channels(nCh * W, 0.0f);
+    std::vector<float> values(lg.graph.nodes.size() * W, 0.0f);
+    std::vector<int> ctx(static_cast<size_t>(order), BOS_ID);
+    for (const int id : seed) {
+        ctx.erase(ctx.begin());
+        ctx.push_back(id);
+    }
+
+    const int topK = std::max(1, std::min(opt.topK, ws.nWords));
+    const double temp = std::max(opt.temperature, 1e-3);
+    std::mt19937 rng(static_cast<uint32_t>(opt.seed));
+    std::vector<int> generated;
+    std::vector<int> recent;
+    int sentenceCount = 0;
+    double graphUs = 0.0, searchUs = 0.0;
+    int steps = 0;
+
+    auto now = [] { return std::chrono::steady_clock::now(); };
+    auto elapsedUs = [&now](const std::chrono::steady_clock::time_point& t0) {
+        return std::chrono::duration<double>(now() - t0).count() * 1e6;
+    };
+
+    for (int step = 0; step < opt.genTokens; ++step) {
+        for (int k = 0; k < order; ++k) {
+            const int id = ctx[static_cast<size_t>(order - 1 - k)];
+            std::memcpy(channels.data() + static_cast<size_t>(k) * W, lex.at(1 + id),
+                        W * sizeof(float));
+        }
+
+        const auto tg = now();
+        executeConceptInto(lg.graph, W, channels.data(), values.data(), &lg.params);
+        graphUs += elapsedUs(tg);
+
+        const float* outVec = values.data() +
+            static_cast<size_t>(lg.graph.outputs[0]) * W;
+        const auto ts = now();
+        float norm = 0.0f;
+        for (size_t j = 0; j < W; ++j) norm += outVec[j] * outVec[j];
+        const float inv = 1.0f / (std::sqrt(norm) + 1e-12f);
+
+        std::vector<QueryHit> hits;
+        hits.reserve(static_cast<size_t>(ws.nWords));
+        for (int i = 0; i < ws.nWords; ++i) {
+            if (i == PAD_ID || i == BOS_ID || i == UNK_ID) continue;
+            const float* w = lex.word(i);
+            float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f, d3 = 0.0f;
+            size_t j = 0;
+            for (; j + 4 <= W; j += 4) {
+                d0 += outVec[j]     * w[j];
+                d1 += outVec[j + 1] * w[j + 1];
+                d2 += outVec[j + 2] * w[j + 2];
+                d3 += outVec[j + 3] * w[j + 3];
+            }
+            for (; j < W; ++j) d0 += outVec[j] * w[j];
+            float score = static_cast<float>(
+                (((d0 + d1) + (d2 + d3)) * inv / lex.wordNorm[static_cast<size_t>(i)]) *
+                ws.logitScale / temp);
+            for (const int r : recent) {
+                if (r == i) {
+                    score = (score > 0.0f) ? score / static_cast<float>(opt.repeatPenalty)
+                                           : score * static_cast<float>(opt.repeatPenalty);
+                    break;
+                }
+            }
+            hits.push_back({i, score});
+        }
+        const int take = std::min(topK, static_cast<int>(hits.size()));
+        std::partial_sort(hits.begin(), hits.begin() + take, hits.end(),
+                          [](const QueryHit& a, const QueryHit& b) { return a.cos > b.cos; });
+        hits.resize(static_cast<size_t>(take));
+
+        double maxScore = hits[0].cos;
+        std::vector<double> probs(hits.size());
+        double sum = 0.0;
+        for (size_t i = 0; i < hits.size(); ++i) {
+            probs[i] = std::exp(static_cast<double>(hits[i].cos) - maxScore);
+            sum += probs[i];
+        }
+        for (double& p : probs) p /= sum;
+        std::discrete_distribution<size_t> dist(probs.begin(), probs.end());
+        const int token = hits[dist(rng)].id;
+        searchUs += elapsedUs(ts);
+        ++steps;
+
+        if (token == EOS_ID) break;
+        generated.push_back(token);
+        recent.push_back(token);
+        if (recent.size() > 8) recent.erase(recent.begin());
+        ctx.erase(ctx.begin());
+        ctx.push_back(token);
+
+        if (static_cast<size_t>(token) < ws.words.size()) {
+            const std::string& w = ws.words[static_cast<size_t>(token)];
+            if (w == "." || w == "!" || w == "?") {
+                ++sentenceCount;
+                if (opt.sentences > 0 && sentenceCount >= opt.sentences) break;
+            }
+        }
+    }
+
+    std::vector<std::string> words;
+    words.reserve(generated.size());
+    for (const int id : generated) {
+        if (id >= 0 && static_cast<size_t>(id) < ws.words.size()) {
+            words.push_back(ws.words[static_cast<size_t>(id)]);
+        }
+    }
+    const std::string continuation = detokenizeCpp(words);
+    std::vector<std::string> allWords = promptWords;
+    allWords.insert(allWords.end(), words.begin(), words.end());
+    const std::string text = detokenizeCpp(allWords);
+
+    std::printf("    граф:        %s\n", graphPath.string().c_str());
+    std::printf("    узлов:       %zu, матриц: %zu × %d×%d\n",
+                lg.graph.nodeCount(), lg.params.matrices.size(), ws.width, ws.width);
+    std::printf("    словарь:     %d слов, ширина %d, порядок %d\n",
+                ws.nWords, ws.width, order);
+    std::printf("    prompt:      %s\n", opt.prompt.c_str());
+    std::printf("    sampling:    T=%.2f, top-k=%d, repeat=%.2f, seed=%llu\n\n",
+                temp, topK, opt.repeatPenalty,
+                static_cast<unsigned long long>(opt.seed));
+
+    std::printf("  --- prompt + генерация ---\n");
+    std::printf("  %s\n\n", text.c_str());
+    std::printf("  токенов: %d, предложений: %d\n", static_cast<int>(generated.size()),
+                sentenceCount);
+    if (steps > 0) {
+        std::printf("  время: граф %.2f µs/токен, поиск %.2f µs/токен, "
+                    "всего %.2f µs/токен\n",
+                    graphUs / steps, searchUs / steps, (graphUs + searchUs) / steps);
+    }
+
+    if (!opt.generateOut.empty()) {
+        std::string j = "{\n";
+        j += "  \"ok\": true,\n";
+        j += "  \"mode\": \"generate\",\n";
+        j += "  \"graph\": " + jsonQuoted(graphPath.string()) + ",\n";
+        j += "  \"prompt\": " + jsonQuoted(opt.prompt) + ",\n";
+        j += "  \"temperature\": " + std::to_string(temp) + ",\n";
+        j += "  \"top_k\": " + std::to_string(topK) + ",\n";
+        j += "  \"seed\": " + std::to_string(opt.seed) + ",\n";
+        j += "  \"tokens\": " + std::to_string(generated.size()) + ",\n";
+        j += "  \"sentences\": " + std::to_string(sentenceCount) + ",\n";
+        j += "  \"text\": " + jsonQuoted(text) + ",\n";
+        j += "  \"continuation\": " + jsonQuoted(continuation) + ",\n";
+        j += "  \"ids\": [";
+        for (size_t i = 0; i < generated.size(); ++i) {
+            j += (i ? ", " : "") + std::to_string(generated[i]);
+        }
+        j += "],\n";
+        if (steps > 0) {
+            j += "  \"timing_us_per_token\": {\"graph\": " +
+                 std::to_string(graphUs / steps) + ", \"search\": " +
+                 std::to_string(searchUs / steps) + "},\n";
+        }
+        j += "  \"width\": " + std::to_string(ws.width) + ",\n";
+        j += "  \"order\": " + std::to_string(order) + ",\n";
+        j += "  \"n_words\": " + std::to_string(ws.nWords) + "\n";
+        j += "}\n";
+        std::ofstream f(opt.generateOut, std::ios::binary);
+        if (!f) {
+            std::fprintf(stderr, "ОШИБКА: не удалось записать %s\n", opt.generateOut.c_str());
+            return 1;
+        }
+        f << j;
+        std::printf("\n    JSON: %s\n", opt.generateOut.c_str());
+    }
+
+    std::printf("======================================================================\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     SetConsoleOutputCP(CP_UTF8);
@@ -3744,7 +4628,23 @@ int main(int argc, char** argv) {
     if (!parseArgs(argc, argv, opt)) return 2;
     if (opt.help) { printHelp(); return 0; }
 
-    // Режим исполнения обученных графов: никакого умножения, только загрузка.
+    // Graph-GPT: demo uses the exported graph and a story-length budget.
+    if (opt.demo && opt.generatePath.empty()) {
+        opt.generatePath = "results/graphs/graphgpt.json";
+    }
+    if (opt.demo) {
+        opt.genTokens = 140;
+        if (opt.sentences == 0) opt.sentences = 8;
+        if (opt.temperature == 0.8) opt.temperature = 0.9;
+        if (opt.topK == 5) opt.topK = 8;
+        if (opt.repeatPenalty == 1.12) opt.repeatPenalty = 1.15;
+    }
+    if (!opt.generatePath.empty()) return runGenerateMode(opt);
+
+    // Text-to-Concept mode: ready vectors in, optional graph, word out.
+    if (!opt.queryPath.empty()) return runQueryMode(opt);
+
+    // Trained-graph mode: no multiply benchmark, just load and run.
     if (!opt.loadPaths.empty()) return runLoadMode(opt);
 
     const int digits = opt.digits;
@@ -3755,7 +4655,7 @@ int main(int argc, char** argv) {
 
     int section = 1;
 
-    // ---------- [1] Граф ----------
+    // ---- [1] Graph ----
     const MulGraph mg = buildMulGraph(digits);
     const Graph& graph = mg.graph;
 
@@ -3772,7 +4672,7 @@ int main(int argc, char** argv) {
     }
     std::printf("    DAG:        OK (все рёбра смотрят строго назад)\n\n");
 
-    // ---------- [2] Каскад переносов ----------
+    // ---- [2] Carry cascade ----
     const Dataset ds = genExamples(opt.examples, digits, opt.seed);
     const CascadeInfo ci = analyzeCascade(ds);
 
@@ -3780,7 +4680,8 @@ int main(int argc, char** argv) {
     std::printf("    макс. сумма в колонке: %d   (порог «одной цифры» — 9)\n", ci.maxColumnSum);
     std::printf("    макс. перенос:         %d   (перенос — целое, не цифра)\n", ci.maxCarry);
 
-    // Худший по сумме пример прогоняем через сам граф и сверяем с int64-эталоном.
+    // Run the worst column-sum example through the graph and compare it with the
+    // int64 reference.
     {
         std::vector<int32_t> values(graph.nodes.size(), 0);
         std::vector<int32_t> out(graph.outputs.size(), 0);
@@ -3798,21 +4699,21 @@ int main(int argc, char** argv) {
                     ds.a[ci.worst], ds.b[ci.worst],
                     static_cast<long long>(got), got == want ? "OK" : "FAIL");
 
-        // Проверяем, что перенос за пределы 2*d цифр равен нулю.
+        // The carry past 2*d digits must be zero.
         const bool overflowZero = values[static_cast<size_t>(mg.overflowCarry)] == 0;
         std::printf("    перенос за старшую цифру: %d  [%s]\n",
                     values[static_cast<size_t>(mg.overflowCarry)],
                     overflowZero ? "OK" : "FAIL");
     }
 
-    // Крайний случай «все девятки»: сумма в средней колонке максимальна и
-    // многократно превышает 99 — ровно тот режим, где ломалась Python-версия.
+    // Extreme all-nines case: the middle column sum is maximal and far above 99,
+    // so multi-digit carries must still be exact.
     {
         const int64_t nine = ipow10(digits) - 1;
         const int64_t want = nine * nine;
 
         std::vector<int32_t> in(static_cast<size_t>(2 * digits), 9);
-        // Заодно проверяем публичный API из ТЗ: execute(graph, inputs) -> outputs.
+        // Also exercises the public API: execute(graph, inputs) -> outputs.
         const std::vector<int32_t> out = execute(graph, in);
 
         int64_t got = 0;
@@ -3826,7 +4727,7 @@ int main(int argc, char** argv) {
                     static_cast<long long>(got), got == want ? "OK" : "FAIL");
     }
 
-    // ---------- [3] Бенчмарк ----------
+    // ---- [3] Benchmark ----
     const BenchStats st = runBenchmark(graph, ds, opt.minSeconds);
 
     std::printf("[%d] Бенчмарк на %zu случайных примерах\n", section++, ds.n);
@@ -3840,9 +4741,9 @@ int main(int argc, char** argv) {
                 st.examplesPerSec > 0.0 ? 1e6 / st.examplesPerSec : 0.0);
     std::printf("    узлов на пример:        %zu\n\n", graph.nodeCount());
 
-    // ---------- [4] Сравнение ----------
+    // ---- [4] Comparison ----
     if (st.examplesPerSec > 0.0) {
-        const double baselineTasksPerSec = 0.07;   // 3B-трансформер на CPU (из baseline.py)
+        const double baselineTasksPerSec = 0.07;   // 3B transformer on CPU (baseline.py)
         std::printf("[%d] Сравнение с плотной моделью\n", section++);
         std::printf("    граф:            %zu параметров, %.2f млн примеров/сек\n",
                     graph.paramCount(), st.examplesPerSec / 1e6);
@@ -3854,7 +4755,7 @@ int main(int argc, char** argv) {
                     3.0e9 / static_cast<double>(graph.paramCount()));
     }
 
-    // ---------- [5] Демо эволюции ----------
+    // ---- [5] Evolution demo ----
     if (opt.doEvolve) {
         std::printf("[%d] Демо-эволюция (мутации + скрещивание)\n", section++);
         const Dataset train = genExamples(std::min<size_t>(ds.n, 200), digits, opt.seed + 1);
@@ -3884,7 +4785,7 @@ int main(int argc, char** argv) {
         std::printf("\n");
     }
 
-    // ---------- [6] JSON ----------
+    // ---- [6] JSON ----
     if (opt.writeJson) {
         const std::filesystem::path dir  = findResultsDir();
         const std::filesystem::path path = dir / "graph_cpp_results.json";

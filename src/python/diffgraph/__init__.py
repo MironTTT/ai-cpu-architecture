@@ -1,38 +1,46 @@
-"""Дифференцируемый граф: обучение топологии через Gumbel-Softmax.
-
-Пакет решает одну задачу: найти структуру вычислительного графа градиентным
-спуском, а затем отдать её в C++-движок как обычный жёсткий граф.
-
-::
-
-    python -m diffgraph --task parity4
-    python -m diffgraph --all
+"""Differentiable graph: topology learned via Gumbel-Softmax, then exported to
+the C++ engine as a plain hard graph. Imports are lazy so that importing the
+package does not pull in PyTorch.
 """
 
-from .export import HardGraph, apply_float, apply_int
-from .model import ALL_OPS, HARD_OPS, OPS, SOFT_OPS, DifferentiableGraph
-from .refine import RefineResult, TruthTable, refine
-from .tasks import TASKS, Task, get_task
-from .train import Candidate, TrainConfig, TrainResult, evaluate, train
+from __future__ import annotations
 
-__all__ = [
-    "ALL_OPS",
-    "HARD_OPS",
-    "OPS",
-    "SOFT_OPS",
-    "Candidate",
-    "DifferentiableGraph",
-    "HardGraph",
-    "RefineResult",
-    "TASKS",
-    "Task",
-    "TrainConfig",
-    "TrainResult",
-    "TruthTable",
-    "apply_float",
-    "apply_int",
-    "evaluate",
-    "get_task",
-    "refine",
-    "train",
-]
+import importlib
+
+#: Public name -> module providing it.
+_EXPORTS = {
+    "HardGraph": ".export",
+    "apply_float": ".export",
+    "apply_int": ".export",
+    "ALL_OPS": ".model",
+    "HARD_OPS": ".model",
+    "OPS": ".model",
+    "SOFT_OPS": ".model",
+    "DifferentiableGraph": ".model",
+    "RefineResult": ".refine",
+    "TruthTable": ".refine",
+    "refine": ".refine",
+    "TASKS": ".tasks",
+    "Task": ".tasks",
+    "get_task": ".tasks",
+    "Candidate": ".train",
+    "TrainConfig": ".train",
+    "TrainResult": ".train",
+    "evaluate": ".train",
+    "train": ".train",
+}
+
+__all__ = list(_EXPORTS)
+
+
+def __getattr__(name: str):
+    module_name = _EXPORTS.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(module_name, __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

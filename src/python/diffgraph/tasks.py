@@ -1,22 +1,7 @@
-"""Задачи, на которых проверяется обучение топологии.
+"""Benchmark tasks for topology learning.
 
-Набор растёт вместе с проектом:
-
-* ``parity4`` — чётность 4 бит: у функции нет локального признака, XOR нужно
-  собрать в цепочку или дерево.
-* ``add2`` — сложение двух 2-битных чисел: требует переноса, то есть
-  AND-условий между разрядами.
-* ``add8`` — сложение двух 8-битных чисел: 16 входов, 9 выходов, 65 536 строк.
-  Полный перебор всё ещё возможен, но это уже проверка масштабирования: ручной
-  перебор соседства в дискретной добивке здесь на порядки дороже, чем на
-  16 строках.
-* ``maj4`` — большинство из 4 бит. Задача оставлена специально как «мягкая»:
-  её естественная запись — среднее плюс порог (``AVG`` и ``THRESHOLD``), а
-  значения таких узлов выходят за пределы {0, 1}. Жёсткие вентили её тоже
-  решают, но длиннее.
-
-И train, и test — одна и та же полная таблица: задача не про обобщение на новые
-примеры, а про то, найден ли точный алгоритм.
+parity4 has no local signal, add2/add8 need carries, maj4 is the soft case.
+Train/test share one full table: the goal is an exact algorithm, not generalization.
 """
 
 from __future__ import annotations
@@ -29,7 +14,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class Task:
-    """Описание задачи: сколько входов/выходов и как считается ответ."""
+    """Task spec: input/output counts and how the answer is computed."""
 
     name: str
     n_inputs: int
@@ -40,11 +25,11 @@ class Task:
         raise NotImplementedError
 
     def table(self) -> tuple[np.ndarray, np.ndarray]:
-        """Полная таблица истинности: X [2^n, n_in], Y [2^n, n_out] (int32).
+        """Full truth table: X [2^n, n_in], Y [2^n, n_out] (int32).
 
-        Строка ``r`` — это число ``r``, записанное по битам: ``x[r, i]`` — бит
-        ``i``. Та же нумерация используется в C++ (``(m >> i) & 1``), поэтому
-        порядок строк в Python и в C++ совпадает.
+        Row ``r`` is the number ``r`` in bits, LSB first (``x[r, i]`` is bit
+        ``i``) -- the same numbering as C++ (``(m >> i) & 1``), so row order is
+        identical.
         """
         xs: list[tuple[int, ...]] = []
         ys: list[list[int]] = []
@@ -63,7 +48,7 @@ class Task:
 
 @dataclass(frozen=True)
 class Parity(Task):
-    """Чётность n бит: 1, если единиц нечётное число."""
+    """Parity of n bits: 1 if the number of ones is odd."""
 
     n_bits: int = 4
 
@@ -83,10 +68,9 @@ class Parity(Task):
 
 @dataclass(frozen=True)
 class AddN(Task):
-    """Сложение двух n-битных чисел.
+    """Sum of two n-bit numbers.
 
-    Входы:  ``a0 a1 .. a(n-1) b0 b1 .. b(n-1)`` — младшие разряды первыми.
-    Выходы: ``s0 .. s(n)`` — n+1 бит суммы.
+    Inputs ``a0..a(n-1) b0..b(n-1)``, LSB first; outputs ``s0..s(n)`` (n+1 bits).
     """
 
     n_bits: int = 2
@@ -111,11 +95,10 @@ class AddN(Task):
         return [(s >> k) & 1 for k in range(n + 1)]
 
     def table(self) -> tuple[np.ndarray, np.ndarray]:
-        """Векторизованная версия базовой: для add8 это 65 536 строк.
+        """Vectorized variant: 65536 rows for add8.
 
-        Построчный вызов ``evaluate`` на 65 536 строках занимает секунды и
-        делается на каждой оценке кандидата, поэтому здесь всё считается
-        массивами NumPy.
+        Calling ``evaluate`` per row on 65536 rows takes seconds and happens on
+        every candidate evaluation, so rows are built with NumPy arrays.
         """
         n = 1 << self.n_inputs
         rows = np.arange(n, dtype=np.int64)
@@ -132,13 +115,11 @@ class AddN(Task):
 
 @dataclass(frozen=True)
 class Majority(Task):
-    """Мягкое большинство: 1, если среднее входов не меньше 0.5.
+    """Soft majority: 1 if the mean of the inputs is >= 0.5.
 
-    На битах это «хотя бы половина единиц». Настоящая причина, по которой
-    задача здесь: её короткая запись — ``THRESHOLD(AVG(AVG(a,b), AVG(c,d)))``,
-    то есть узлы, которые считают вероятности, а не биты. Значения внутри
-    такого графа — 0, 0.25, 0.5, 0.75, 1, и целочисленный исполнитель C++ их
-    в принципе не умеет.
+    Kept as the "soft" case: its short form ``THRESHOLD(AVG(AVG(a,b), AVG(c,d)))``
+    has probability-valued nodes (0, 0.25, 0.5, 0.75, 1) that the integer C++
+    executor cannot represent. Hard gates solve it too, but longer.
     """
 
     n_bits: int = 4

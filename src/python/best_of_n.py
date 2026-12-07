@@ -1,9 +1,4 @@
-"""
-Best-of-N + арифметический верификатор для GSM8K.
-- N полных решений на задачу (T=0.7 для диверсити)
-- Верификатор проверяет "a op b = c" на лету
-- Селекция: идеальная арифметика → majority vote → fallback
-"""
+"""Best-of-N for GSM8K: N samples, arithmetic check, then vote."""
 import re
 import json
 import time
@@ -13,14 +8,12 @@ from pathlib import Path
 from llama_cpp import Llama
 from datasets import load_dataset
 
-# ---------- Пути ----------
-# Скрипт лежит в src/python/, поэтому корень проекта — на два уровня выше (../../).
+# Project root is two levels up from src/python; paths are __file__-relative.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = PROJECT_ROOT / "models" / "qwen2.5-3b-instruct-q4_k_m.gguf"
 RESULTS_DIR = PROJECT_ROOT / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-# ---------- Настройки ----------
 N_TASKS = 30
 N_SAMPLES = 5
 MAX_TOKENS = 500
@@ -32,7 +25,6 @@ llm = Llama(model_path=str(MODEL_PATH), n_ctx=4096, n_threads=N_THREADS, verbose
 print("Модель загружена.\n")
 
 
-# ---------- Утилиты ----------
 def extract_answer(text):
     m = re.search(r"[Оо]твет[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
     if not m:
@@ -41,7 +33,7 @@ def extract_answer(text):
 
 
 def arithmetic_score(text):
-    """Возвращает (correct_count, total_count). Если нет 'a op b = c' — (0, 0)."""
+    """Return (correct, total) 'a op b = c' checks; (0, 0) if none."""
     pattern = r"(\d+(?:[.,]\d+)?)\s*([+\-*/])\s*(\d+(?:[.,]\d+)?)\s*=\s*(\d+(?:[.,]\d+)?)"
     matches = re.findall(pattern, text)
     if not matches:
@@ -62,7 +54,6 @@ def arithmetic_score(text):
     return correct, len(matches)
 
 
-# ---------- Генерация ----------
 def solve_full(problem):
     prompt = (
         f"{problem}\n\n"
@@ -79,13 +70,8 @@ def solve_full(problem):
     return text, usage["completion_tokens"], usage["total_tokens"]
 
 
-# ---------- Селекция ----------
 def select_best(samples):
-    """
-    samples: list of {text, answer, arith_ok, arith_total}
-    Возвращает (predicted_answer, reason)
-    """
-    # 1. Приоритет — образцы с идеальной арифметикой и ответом
+    """Pick (answer, reason): perfect arithmetic, majority vote, ratio fallback."""
     perfect = [s for s in samples if s["arith_total"] > 0
                and s["arith_ok"] == s["arith_total"] and s["answer"]]
 
@@ -96,7 +82,6 @@ def select_best(samples):
             return best_answer, "unanimous_perfect"
         return best_answer, "majority_perfect"
 
-    # 2. Fallback — максимальная доля верной арифметики
     with_answers = [s for s in samples if s["answer"]]
     if not with_answers:
         return None, "no_answer"
@@ -110,7 +95,6 @@ def select_best(samples):
     return with_answers[0]["answer"], "arith_partial"
 
 
-# ---------- Основной прогон ----------
 def main():
     print(f"Загружаю GSM8K, первые {N_TASKS} задач...")
     ds = load_dataset("openai/gsm8k", "main", split="test").select(range(N_TASKS))
@@ -157,7 +141,6 @@ def main():
         total_completion += task_completion
         total_tokens_all += task_total
 
-        # Диагностика
         answers = Counter(s["answer"] for s in samples if s["answer"])
         perfect_count = sum(1 for s in samples
                            if s["arith_total"] > 0 and s["arith_ok"] == s["arith_total"])
@@ -184,7 +167,6 @@ def main():
             f"uniq={len(answers)} acc={correct/i:.3f} elapsed={time.time()-t0:.0f}s"
         )
 
-    # ---- Итоги ----
     accuracy = correct / len(ds)
     avg_comp = total_completion / len(ds)
     avg_total = total_tokens_all / len(ds)

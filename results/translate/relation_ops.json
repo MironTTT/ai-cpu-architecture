@@ -1,0 +1,21 @@
+{
+  "format": "diffgraph-text2concept-relations",
+  "version": 1,
+  "lambda": 100.0,
+  "width": 512,
+  "verbs": [
+    "eat",
+    "live",
+    "in",
+    "make",
+    "work"
+  ],
+  "pairs": {
+    "eat": 120,
+    "live": 40,
+    "in": 32,
+    "make": 22,
+    "work": 20
+  },
+  "stage7_codebook": "glove100-dense"
+}

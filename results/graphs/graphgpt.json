@@ -1,0 +1,93 @@
+{
+  "format": "diffgraph",
+  "version": 1,
+  "mode": "generate",
+  "task": "graphgpt",
+  "width": 512,
+  "n_inputs": 2,
+  "n_outputs": 1,
+  "execution": "float",
+  "channels": [
+    "prev1",
+    "prev2"
+  ],
+  "nodes": [
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "MAT",
+      "in": [
+        0,
+        0
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        1,
+        1
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        2,
+        3
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        4,
+        0
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        5
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        6,
+        2
+      ]
+    }
+  ],
+  "outputs": [
+    7
+  ],
+  "matrices": [
+    "results/graphgpt/transition-1-w512.f32",
+    "results/graphgpt/transition-2-w512.f32",
+    "results/graphgpt/output-w512.f32"
+  ],
+  "biases": [
+    "results/graphgpt/bias-w512.f32"
+  ],
+  "scale": 25.454407,
+  "order": 2,
+  "dataset": {
+    "task": "graphgpt",
+    "n_words": 3693,
+    "n_clauses": 1,
+    "vectors": "results/graphgpt/codebook-w512.f32",
+    "n_roles": 0,
+    "corpus": "data/graphgpt/corpus.txt",
+    "n_matrices": 3,
+    "width": 512
+  },
+  "meta": {
+    "trained": "py",
+    "val_top1": 0.29438,
+    "val_ppl": 37.156,
+    "unigram_top1": 0.01792,
+    "epochs": 8
+  }
+}

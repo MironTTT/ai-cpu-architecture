@@ -1,46 +1,7 @@
-"""Лексикон: реальные слова и псевдо-эмбеддинги, приведённые к виду VSA.
+"""Lexicon: 500 English words and VSA pseudo-embeddings, plus role vectors.
 
-Зачем этот модуль
------------------
-Этап 5 доказал, что градиент находит структуру связывания на **15 синтетических
-концептах** ширины 16. Здесь тот же механизм переносится на **500 настоящих
-английских слов** и вектор ширины 512. Меняется только кодбук, а структура
-графа, операции и считывание остаются прежними.
-
-Два кодбука
------------
-* ``hadamard`` — строки матрицы Адамара порядка 512. Они **точно** ортогональны
-  (``<h_i, h_j> = 512·[i = j]``), то есть это идеальный VSA-случай: слова не
-  мешают друг другу вообще. Годится как нижняя граница сложности.
-* ``hash`` — псевдослучайные ``±1``-векторы, полученные целочисленным хешем от
-  пары (слово, компонента). Они только **почти** ортогональны: косинус
-  случайной пары распределён вокруг нуля с шириной ``1/√512 ≈ 0.044``. Это
-  честная модель реальных эмбеддингов: у Word2Vec и GloVe векторы тоже не
-  ортогональны, а лишь слабо коррелированы.
-
-Почему хеш, а не ``numpy.random``
----------------------------------
-Потому что таблицу должен уметь построить **и C++**, побитово так же. Любой
-ГПСЧ пришлось бы воспроизводить в двух языках; целочисленный хеш
-(``popcount(mix32(...))``) воспроизводится тривиально и не зависит от версии
-библиотеки. Ровно по той же причине на этапе 5 не было ни одного ``random``.
-
-Почему не настоящий Word2Vec прямо здесь
-----------------------------------------
-Потому что тогда результат перестал бы быть воспроизводимым без скачивания
-модели на гигабайт. Но адаптер есть: :func:`from_embeddings` берёт любую
-матрицу ``[слов, размерность]`` (Word2Vec, GloVe, fastText), проецирует её
-детерминированной ``±1``-матрицей и бинаризует знак. Это стандартный приём
-перевода эмбеддингов в VSA; см. §5 документа.
-
-Раскладка индексов
-------------------
-   0            нейтральный элемент (все единицы): BIND с ним ничего не меняет
-   1..500       слова: 400 существительных, затем 100 глаголов
-   501..506     роли: subject, verb, object, clause_a, clause_b, decoy
-
-Всего 507 векторов при ширине 512 — ровно столько, сколько помещается в
-кодбук без повторов.
+Layout: 0 neutral, 1..500 words (400 nouns, 100 verbs), 501..506 roles.
+Codebooks are ``hash`` (almost orthogonal) or ``hadamard`` (exact).
 """
 
 from __future__ import annotations
@@ -49,18 +10,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-#: Ширина вектора. Степень двойки: этого требует матрица Адамара.
+#: Vector width; the Hadamard codebook requires a power of two.
 DEFAULT_WIDTH = 512
 
-#: Существительные: 400 слов. Порядок фиксирован — от него зависят индексы.
+#: 400 nouns in topical groups: animals, food, kitchen, home, city, transport,
+#: nature, body, clothing, tools, materials, paper, music, sport, work, abstract.
 NOUNS: tuple[str, ...] = (
-    # животные
     "dog", "cat", "horse", "cow", "pig", "sheep", "goat", "chicken", "duck", "goose",
     "rabbit", "mouse", "rat", "fox", "wolf", "bear", "deer", "lion", "tiger", "elephant",
     "monkey", "snake", "frog", "fish", "bird", "whale", "shark", "ant", "bee", "spider",
     "eagle", "owl", "donkey", "camel", "turtle", "dolphin", "butterfly", "worm",
     "puppy", "kitten",
-    # еда
     "bread", "butter", "cheese", "milk", "meat", "egg", "rice", "soup", "salad", "fruit",
     "apple", "banana", "orange", "grape", "lemon", "potato", "tomato", "carrot",
     "onion", "pepper",
@@ -68,71 +28,57 @@ NOUNS: tuple[str, ...] = (
     "juice",
     "water", "wine", "beer", "corn", "beans", "nuts", "berry", "mushroom", "garlic",
     "ginger",
-    # кухня
     "plate", "bowl", "cup", "glass", "spoon", "fork", "knife", "bottle", "pot", "pan",
     "oven", "stove", "fridge", "table", "chair", "towel", "soap", "brush", "basket",
     "box",
-    # дом
     "house", "room", "door", "window", "wall", "floor", "roof", "garden", "yard",
     "fence",
     "bed", "pillow", "blanket", "lamp", "candle", "mirror", "shelf", "drawer",
     "closet", "curtain",
-    # город
     "street", "road", "bridge", "park", "shop", "market", "bank", "school", "church",
     "hospital",
     "station", "airport", "harbor", "tower", "castle", "museum", "theater", "library",
     "office", "factory",
     "restaurant", "hotel", "cafe", "stadium", "prison", "farm", "garage", "tunnel",
     "square", "corner",
-    # транспорт
     "car", "bus", "train", "plane", "ship", "boat", "bicycle", "motorcycle", "taxi",
     "truck",
     "wheel", "ticket", "luggage", "map", "compass", "passport", "suitcase", "island",
     "valley", "hill",
-    # природа
     "river", "lake", "sea", "ocean", "mountain", "forest", "desert", "field", "meadow",
     "beach",
     "sky", "cloud", "rain", "snow", "wind", "storm", "thunder", "lightning", "fog",
     "ice",
     "fire", "stone", "sand", "rock", "soil", "mud", "dust", "leaf", "branch", "root",
     "tree", "flower", "grass", "seed", "bush", "moss", "vine", "thorn", "petal", "bark",
-    # тело
     "hand", "foot", "head", "eye", "ear", "nose", "mouth", "tooth", "tongue", "lip",
     "arm", "leg", "finger", "knee", "shoulder", "back", "chest", "neck", "skin", "hair",
     "heart", "brain", "blood", "bone", "muscle", "stomach", "lung", "liver", "kidney",
     "throat",
-    # одежда
     "shirt", "dress", "coat", "jacket", "hat", "cap", "shoe", "boot", "sock",
     "glove",
     "scarf", "belt", "tie", "button", "pocket", "collar", "sleeve", "cloth", "silk",
     "wool",
-    # инструменты
     "hammer", "nail", "screw", "saw", "axe", "drill", "rope", "chain", "hook",
     "needle",
     "shovel", "ladder", "bucket", "broom", "mop", "sponge", "wire", "tape", "glue",
     "torch",
-    # материалы
     "wood", "metal", "steel", "iron", "gold", "silver", "copper", "clay", "rubber",
     "plastic",
-    # бумаги
     "book", "page", "letter", "word", "name", "number", "picture", "photo", "card",
     "note",
     "pen", "pencil", "ink", "envelope", "stamp", "label", "sign", "title", "list",
     "diary",
-    # музыка
     "song", "music", "drum", "guitar", "piano", "violin", "flute", "horn", "bell",
     "whistle",
-    # спорт
     "ball", "game", "team", "player", "goal", "race", "match", "score", "prize",
     "medal",
     "coach", "referee", "fan", "net", "racket", "bat", "helmet", "track", "trophy",
     "arena",
-    # работа
     "job", "money", "price", "cost", "profit", "trade", "salary", "contract",
     "company", "chef",
     "boss", "worker", "farmer", "doctor", "nurse", "teacher", "student", "lawyer",
     "driver", "guard",
-    # абстрактное
     "love", "fear", "hope", "dream", "idea", "story", "truth", "lie", "secret", "joke",
     "peace", "war", "law", "rule", "right", "wrong", "power", "choice", "chance",
     "danger",
@@ -142,7 +88,7 @@ NOUNS: tuple[str, ...] = (
     "height",
 )
 
-#: Глаголы: 100 слов. Множества не пересекаются — проверяется в :func:`validate`.
+#: 100 verbs, disjoint from the nouns (checked by :func:`validate`).
 VERBS: tuple[str, ...] = (
     "eat", "drink", "taste", "smell", "touch", "see", "hear", "watch", "look", "find",
     "take", "give", "hold", "carry", "drop", "make", "build", "break", "fix", "cut",
@@ -159,20 +105,17 @@ VERBS: tuple[str, ...] = (
     "attack",
 )
 
-#: Слова лексикона: сначала существительные, потом глаголы.
 WORDS: tuple[str, ...] = NOUNS + VERBS
 
-#: Сколько существительных и глаголов: от этого зависят индексы слов.
 N_NOUNS = len(NOUNS)
 N_VERBS = len(VERBS)
 
-#: Сколько слов. Сюда же привязаны индексы в раскладке.
 N_WORDS = len(WORDS)
 
-#: Индекс нейтрального элемента (все единицы). Связывание с ним — тождество.
+#: Neutral element (all ones); binding with it is the identity.
 NEUTRAL_ID = 0
 
-#: Индексы ролей. Начинаются сразу за словами.
+#: Role indices, allocated right after the words.
 ROLE_SUBJ = N_WORDS + 1
 ROLE_VERB = N_WORDS + 2
 ROLE_OBJ = N_WORDS + 3
@@ -180,7 +123,6 @@ ROLE_CLAUSE_A = N_WORDS + 4
 ROLE_CLAUSE_B = N_WORDS + 5
 ROLE_DECOY = N_WORDS + 6
 
-#: Имя роли -> её индекс в кодбуке.
 ROLES: dict[str, int] = {
     "subj": ROLE_SUBJ,
     "verb": ROLE_VERB,
@@ -190,40 +132,30 @@ ROLES: dict[str, int] = {
     "decoy": ROLE_DECOY,
 }
 
-#: Сколько всего векторов нужно построить (слова + роли + нейтральный).
+#: Vectors to build: words + roles + neutral.
 N_VECTORS = ROLE_DECOY + 1
 
-#: Доступные кодбуки.
 KINDS: tuple[str, ...] = ("hash", "hadamard")
 
 
-# ---------------------------------------------------------------------------
-#  Целочисленные примитивы: одно и то же в Python и в C++
-# ---------------------------------------------------------------------------
-#: Таблица числа единичных бит для 16-битных половин — строится один раз.
+#  Integer primitives: identical in Python and C++
+#: Popcount table for 16-bit halves, built once.
 _POP16 = np.asarray([bin(i).count("1") for i in range(1 << 16)], dtype=np.uint8)
 
 
 def _popcount(x: np.ndarray) -> np.ndarray:
-    """Число единичных бит 32-битного слова, через таблицу на 65536 входов."""
+    """Popcount of a 32-bit word via a 65536-entry table."""
     lo = _POP16[x & 0xFFFF]
     hi = _POP16[(x >> 16) & 0xFFFF]
     return (lo + hi).astype(np.uint8)
 
 
 def hashed_sign(idx: np.ndarray, j: np.ndarray, salt: int = 0) -> np.ndarray:
-    """Знак компоненты ``j`` вектора ``idx``: ``(-1)^popcount(idx·A + j·B + salt)``.
+    """Sign of component ``j`` of vector ``idx``: ``(-1)^popcount(idx*A + j*B + salt)``.
 
-    Коэффициенты ``A = 0x9E3779B1`` и ``B = 0x85EBCA77`` — нечётные константы
-    (золотое сечение), поэтому разные ``(idx, j)`` дают разные 32-битные слова, а
-    чётность их единичных бит выглядит как честная монетка. Перемешивания
-    (murmur-финализатора) здесь нет намеренно: лишние пять операций на компоненту
-    не улучшают ортогональность — измеренная ``rms`` косинуса **0.0441** совпала с
-    теорией ``1/√512 = 0.0442`` уже без него.
-
-    Аргументы — массивы любой формы, результат той же формы: ``±1`` как float32.
-    Формула обязана совпадать с ``hashedSign`` в C++ побитово: сложение идёт с
-    маской 32 бита, то есть с переполнением, как в ``uint32_t``.
+    Odd ``A``/``B`` make bit parity a fair coin; measured RMS cosine 0.0441
+    matches 1/sqrt(512). Sums wrap at 32 bits like ``uint32_t`` in C++: same
+    output as ``hashedSign``, no murmur finalizer needed.
     """
     x = (idx.astype(np.uint64) * np.uint64(0x9E3779B1)
          + j.astype(np.uint64) * np.uint64(0x85EBCA77)
@@ -233,7 +165,7 @@ def hashed_sign(idx: np.ndarray, j: np.ndarray, salt: int = 0) -> np.ndarray:
 
 
 def hadamard_row(idx: int, width: int) -> np.ndarray:
-    """Строка Адамара: ``h_i[j] = (-1)^popcount(i & j)``, точно ортогональны."""
+    """Hadamard row: ``h_i[j] = (-1)^popcount(i & j)``; exactly orthogonal."""
     j = np.arange(width, dtype=np.int64)
     parity = _popcount(np.uint64(idx) & j.astype(np.uint64)) & np.uint8(1)
     return np.where(parity == 0, np.float32(1.0), np.float32(-1.0))
@@ -241,13 +173,7 @@ def hadamard_row(idx: int, width: int) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Lexicon:
-    """Кодбук: слова + роли, по одному ``±1``-вектору ширины ``width``.
-
-    ``vector(i)`` работает для любого индекса из раскладки: ``0`` — нейтральный,
-    ``1..N_WORDS`` — слова, дальше роли. Кэш матрицы строится один раз в
-    ``__post_init__``: 507×512 — это 260 тысяч чисел, их нельзя пересчитывать
-    на каждой строке таблицы.
-    """
+    """Codebook: one +1/-1 vector of length ``width`` per word and role."""
 
     kind: str = "hash"
     width: int = DEFAULT_WIDTH
@@ -264,9 +190,9 @@ class Lexicon:
         object.__setattr__(self, "_mat", self._build())
 
     def _build(self) -> np.ndarray:
-        """Матрица ``[N_VECTORS, width]``: строка 0 — нейтральный элемент."""
+        """Matrix ``[N_VECTORS, width]``; row 0 is the all-ones neutral vector."""
         mat = np.empty((N_VECTORS, self.width), dtype=np.float32)
-        mat[NEUTRAL_ID] = 1.0            # нейтральный: h_0 во всех кодбуках
+        mat[NEUTRAL_ID] = 1.0            # neutral: h_0 in every codebook
         ids = np.arange(1, N_VECTORS, dtype=np.int64)
         if self.kind == "hadamard":
             for i in ids:
@@ -277,40 +203,31 @@ class Lexicon:
             mat[1:] = sign.astype(np.float32)
         return mat
 
-    # ------------------------------------------------------------------
     def vector(self, idx: int) -> np.ndarray:
-        """Вектор вектора ``idx``: ``[width]`` из ``±1``."""
+        """Vector for index ``idx``: ``[width]`` of +1/-1."""
         return self._mat[int(idx)]
 
     def matrix(self) -> np.ndarray:
-        """Все векторы: ``[N_VECTORS, width]``."""
         return self._mat
 
     def words(self) -> np.ndarray:
-        """Только векторы слов: ``[N_WORDS, width]`` — то, по чему идёт поиск."""
         return self._mat[1 : N_WORDS + 1]
 
     def word(self, i: int) -> str:
-        """Слово по индексу ``0..N_WORDS-1``."""
         return WORDS[int(i)]
 
     def word_id(self, w: str) -> int:
-        """Индекс слова (``0..N_WORDS-1``); для ролей не применяется."""
         return _WORD_INDEX[w]
 
     def role(self, name: str) -> np.ndarray:
-        """Вектор роли: ``r_subj``, ``r_verb``, ``r_obj``, ``r_clause_a``…"""
+        """Role vector, e.g. ``r_subj``, ``r_verb``, ``r_clause_a``."""
         return self._mat[ROLES[name]]
 
     def neutral(self) -> np.ndarray:
         return self._mat[NEUTRAL_ID]
 
-    # ------------------------------------------------------------------
     def gram_stats(self) -> dict[str, float]:
-        """Насколько кодбук ортогонален — то, что называют «свойством VSA».
-
-        Считается по **словам** (``500×500``): вне диагонали идеал — ноль.
-        """
+        """Orthogonality over the word vectors (500x500); off-diagonal should be zero."""
         m = self.words().astype(np.float64)
         cos = (m @ m.T) / float(self.width)
         n = cos.shape[0]
@@ -332,16 +249,13 @@ class Lexicon:
         )
 
 
-#: Индекс слова по его написанию — заполняется ниже, после проверки лексикона.
 _WORD_INDEX: dict[str, int] = {w: i for i, w in enumerate(WORDS)}
 
 
 def validate() -> None:
-    """Проверить лексикон: размеры, повторы, пересечение множеств.
+    """Check sizes, duplicates and noun/verb overlap.
 
-    Дешёвая проверка, но она ловит самую обидную ошибку: если одно и то же
-    слово попало и в существительные, и в глаголы, в лексиконе появляются два
-    одинаковых слова — и «точность по 500 словам» становится неправдой.
+    A word in both lists would silently make the "500 words" claim false.
     """
     if len(NOUNS) != 400:
         raise ValueError(f"существительных должно быть 400, а не {len(NOUNS)}")
@@ -369,16 +283,11 @@ def from_embeddings(
     width: int = DEFAULT_WIDTH,
     salt: int = 0x51ED2701,
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """Свести настоящие эмбеддинги к ``±1``-векторам VSA.
+    """Reduce real embeddings to +1/-1 VSA vectors.
 
-    Приём стандартный: центрировать, спроецировать детерминированной
-    ``±1``-матрицей на ``width`` измерений (почти сохраняет попарные косинусы —
-    лемма Джонсона–Линденштраусса), затем взять знак. Обратно к float-векторам
-    это уже не сводится, но VSA и не требует: нужны лишь различимость и
-    устойчивое сходство.
-
-    Возвращает ``(векторы [n, width], отчёт)``. Отчёт содержит, насколько
-    сохранились попарные косинусы и сколько пар слов склеились после знака.
+    Center, project with a deterministic +1/-1 matrix onto ``width`` dims (JL
+    keeps pairwise cosines), then take the sign. Returns ``(vectors, report)``
+    with cosine retention and collapsed pairs.
     """
     x = np.asarray(matrix, dtype=np.float64)
     if x.ndim != 2:
@@ -394,10 +303,10 @@ def from_embeddings(
     reduced = x @ proj.T                                  # [n, width]
 
     bipolar = np.where(reduced >= 0.0, 1.0, -1.0).astype(np.float32)
-    # Ноль после знака — это тоже выбор; фиксируем его в +1, чтобы не зависеть
-    # от того, как numpy сравнивает -0.0.
+    # Zero after the sign is still a choice: map it to +1 so the result does not
+    # depend on how numpy compares -0.0.
 
-    # Сколько косинусов сохранилось: корреляция исходных и бинарных.
+    # How many cosines survive: dense vs binary correlation.
     def _cos(m: np.ndarray) -> np.ndarray:
         m = m.astype(np.float64)
         m = m / np.linalg.norm(m, axis=1, keepdims=True)
@@ -417,13 +326,9 @@ def from_embeddings(
 
 
 def get_lexicon(kind: str = "hash", width: int = DEFAULT_WIDTH):
-    """Кодбук по имени.
+    """Codebook by name; ``glove*`` kinds delegate to the semantic space.
 
-    Этап 6 — ``hash``/``hadamard`` (случайные ``±1``). Этап 7 — ``glove100-dense``,
-    ``glove100-bipolar`` и т. п.: те же 512 компонент, но векторы выведены из
-    настоящих эмбеддингов. Поэтому весь остальной код (граф, обучение, экспорт
-    в C++) не знает, откуда взялся кодбук, — он просто спрашивает ``words()``
-    и ``role()``.
+    The graph, training and C++ export only use ``words()`` and ``role()``.
     """
     if kind.startswith("glove"):
         from .semantic import get_semantic_space
@@ -432,7 +337,7 @@ def get_lexicon(kind: str = "hash", width: int = DEFAULT_WIDTH):
     return Lexicon(kind=kind, width=width)
 
 
-if __name__ == "__main__":       # pragma: no cover — ручная проверка
+if __name__ == "__main__":       # pragma: no cover - manual check
     validate()
     for kind in KINDS:
         lex = get_lexicon(kind)

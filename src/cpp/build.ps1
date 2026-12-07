@@ -1,10 +1,4 @@
-﻿# build.ps1 — сборка graph_evolve.cpp под Windows.
-#
-# Использование (из папки src/cpp или откуда угодно):
-#     pwsh -File build.ps1
-#
-# Скрипт сам находит MSVC (через vswhere) и вызывает cl.exe с нужными флагами.
-# Если MSVC не найден — пробует g++ из PATH.
+﻿# Build graph_evolve.cpp: MSVC via vswhere/vcvars64.bat, else g++ from PATH.
 
 $ErrorActionPreference = 'Stop'
 

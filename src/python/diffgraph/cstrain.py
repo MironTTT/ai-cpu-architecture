@@ -1,19 +1,7 @@
-"""Обучение концепт-графа: рестарты, расписание температуры, добивка.
+"""Concept-graph training: restarts, temperature schedule, discrete refinement.
 
-Пайплайн тот же, что и для битового графа (Gumbel-Softmax + straight-through),
-но задача другая, и это меняет две вещи:
-
-1. **Батч балансируется.** Отрицательных строк в таблице большинство, и без
-   баланса градиент быстро скатывается к «всегда 0». Половина батча — строки,
-   где вывод существует, половина — где нет.
-2. **Есть учебная программа (curriculum) для цепочек.** На одном шаге вывода
-   достаточно одной связки, и градиент находит её сразу. На двух шагах нужны
-   две согласованные связки; если с самого начала мешать глубины, градиент
-   застревает в вырожденном оптимуме ``out = query`` (сходство с самим собой
-   всегда 1). Поэтому первые ~45% шагов показываются только короткие цепи.
-
-Дискретная добивка остаётся: она нужна не для логики (её градиент решает сам),
-а как страховка и как инструмент для абляции «сколько стоит градиент».
+Batches are class-balanced and a curriculum shows only shallow chains for the
+first ~45% of steps: with mixed depths the gradient sticks at ``out = query``.
 """
 
 from __future__ import annotations
@@ -123,7 +111,7 @@ def _batch(
     neg: np.ndarray,
     k: int,
 ) -> np.ndarray:
-    """Поровну положительных и отрицательных строк."""
+    """Equal numbers of positive and negative rows."""
     pick = []
     if len(pos):
         pick.append(rng.choice(pos, size=min(k, len(pos)), replace=len(pos) < k))
@@ -140,7 +128,7 @@ def train_concept(
     full: ConceptDataset | None = None,
     train: ConceptDataset | None = None,
 ) -> ConceptResult:
-    """Обучить структуру и вернуть затвердевший граф с оценкой на полной таблице."""
+    """Train the structure; return the hardened graph scored on the full table."""
     cfg = cfg or ConceptTrainConfig()
     full = full or task.rows("full")
     train = train or task.rows("train")
@@ -237,7 +225,7 @@ def train_concept(
     assert best is not None
     score, graph, acc_grad, mae_grad = best
 
-    # ---- дискретная добивка --------------------------------------------
+    # discrete refinement
     refined = False
     if cfg.refine_steps > 0 and not (score.correct == score.n and score.mae < 1e-5):
         t0 = time.perf_counter()
@@ -265,11 +253,9 @@ def train_concept(
     )
 
 
-# ---------------------------------------------------------------------------
-#  Дискретная добивка
-# ---------------------------------------------------------------------------
+#  Discrete refinement
 def _subset(ds: ConceptDataset, rows: int, seed: int) -> ConceptDataset:
-    """Стратифицированная подвыборка: половина положительных, половина нет."""
+    """Stratified subsample: half positive rows, half negative."""
     if rows >= ds.n_rows:
         return ds
     rng = np.random.default_rng(seed)
@@ -285,7 +271,7 @@ def _subset(ds: ConceptDataset, rows: int, seed: int) -> ConceptDataset:
 
 
 def _neighbors(g: HardConceptGraph) -> Iterable[HardConceptGraph]:
-    """Один дискретный шаг: операция, ребро, выход, вставка связки."""
+    """One discrete step: operation, edge, output, or inserting a BIND."""
     n_ch = g.n_channels
     n = g.n_nodes
 
@@ -300,7 +286,7 @@ def _neighbors(g: HardConceptGraph) -> Iterable[HardConceptGraph]:
         data.update(changes)
         return HardConceptGraph(**data)
 
-    # 1. смена операции
+    # 1. change of operation
     for j in range(n):
         for op in CONCEPT_OPS:
             if op == g.ops[j]:
@@ -310,7 +296,7 @@ def _neighbors(g: HardConceptGraph) -> Iterable[HardConceptGraph]:
             if _valid(g, ops, g.src, g.out):
                 yield clone(ops=ops)
 
-    # 2. смена источника
+    # 2. change of source
     slots = n_ch + n
     for j in range(n):
         for arg in (0, 1):
@@ -323,7 +309,7 @@ def _neighbors(g: HardConceptGraph) -> Iterable[HardConceptGraph]:
                 src[j] = (pair[0], pair[1])
                 yield clone(src=src)
 
-    # 3. смена выходного узла
+    # 3. change of output node
     for o in range(len(g.out)):
         for s in range(n_ch + n):
             if g.out[o] == s:
@@ -332,8 +318,8 @@ def _neighbors(g: HardConceptGraph) -> Iterable[HardConceptGraph]:
             out[o] = s
             yield clone(out=out)
 
-    # 4. вставка связки перед выходом: out = BIND(out, x). Именно этот шаг
-    #    достраивает цепочку, когда градиент нашёл первую связку.
+    # 4. insert a BIND before the output: out = BIND(out, x). This is the step
+    #    that extends a chain once the gradient has found the first link.
     for s in range(n_ch + n):
         ops = list(g.ops) + ["BIND"]
         src = list(g.src) + [(g.out[0], s)]
@@ -345,7 +331,7 @@ def _neighbors(g: HardConceptGraph) -> Iterable[HardConceptGraph]:
 
 def _valid(g: HardConceptGraph, ops: list[str], src: list[tuple[int, int]],
            out: list[int]) -> bool:
-    """DAG-инвариант: узел читает только более ранние слоты."""
+    """DAG invariant: a node reads only earlier slots."""
     n_ch = g.n_channels
     for j, (a, b) in enumerate(src):
         if a >= n_ch + j or b >= n_ch + j:
@@ -363,11 +349,11 @@ def refine_concept(
     rows: int,
     seed: int = 0,
 ) -> HardConceptGraph:
-    """Локальный поиск по дискретным правкам.
+    """Local search over discrete edits.
 
-    Оценка идёт на подвыборке (быстро), итоговая точность всегда считается на
-    полной таблице. Принимается только строгое улучшение; на плато делается
-    случайный нейтральный шаг, чтобы не застрять.
+    Scoring uses a subsample (fast); final accuracy is always computed on the full
+    table. Only strict improvements are accepted; on a plateau a random neutral
+    step is taken to avoid getting stuck.
     """
     rng = random.Random(seed)
     sample = _subset(full, rows, seed)
@@ -396,7 +382,7 @@ def refine_concept(
             plateau += 1
             if plateau > 8:
                 break
-            # Случайный нейтральный шаг: меняем одно ребро.
+            # Random neutral step: rewire one edge.
             n_ch, n = cur.n_channels, cur.n_nodes
             j = rng.randrange(n)
             arg = rng.randrange(2)
@@ -413,7 +399,7 @@ def refine_concept(
             cur_key = score(cur)
 
     best = best.pruned()
-    # Оценка на полной таблице: подвыборка могла обмануть.
+    # Score on the full table: the subsample may have been misleading.
     if _score(best, full.x, full.y).key() < _score(graph, full.x, full.y).key():
         return graph
     return best

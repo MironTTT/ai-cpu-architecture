@@ -1,14 +1,7 @@
-"""CLI: обучение топологии и экспорт графа для C++-движка.
+"""CLI: train a topology and export the graph for the C++ engine.
 
-Примеры
--------
-::
-
-    python -m diffgraph --task parity4
-    python -m diffgraph --task add2 --restarts 16
-    python -m diffgraph --task maj4 --ops all --nodes 6     # вероятностный базис
-    python -m diffgraph --task add8 --build                 # структурно, без обучения
-    python -m diffgraph --all --restarts 24                 # включая долгий add8
+``python -m diffgraph --task parity4``; ``--task add8 --build`` assembles the
+ripple-carry reference without training.
 """
 
 from __future__ import annotations
@@ -31,8 +24,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 RESULTS_DIR = PROJECT_ROOT / "results"
 GRAPHS_DIR = RESULTS_DIR / "graphs"
 
-#: Сколько узлов давать по умолчанию. add8 требует цепочки из восьми
-#: полных сумматоров, на восьми узлах её физически не собрать.
+#: Default node budget. add8 needs a chain of eight full adders, which cannot be
+#: built on eight nodes.
 DEFAULT_NODES = {"add8": 64}
 
 
@@ -76,10 +69,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def print_truth_table(task: Task, graph: HardGraph, max_print: int = 16) -> bool:
-    """Проверить ВСЮ таблицу, но напечатать только начало.
+    """Check the WHOLE table but print only its head.
 
-    Для add8 таблица — 65 536 строк, печатать её целиком бессмысленно. Поэтому
-    проверка идёт векторизованно по всем строкам, а на экран попадает образец.
+    add8 has 65536 rows, so printing all of them is pointless: verification runs
+    vectorized over every row and only a sample reaches the screen.
     """
     x, y = task.table()
     if graph.is_soft:
@@ -123,9 +116,9 @@ def report(task: Task, result: TrainResult, out_dir: Path) -> dict:
     print(f"  Исполнение в C++: {graph.execution}  "
           f"(вероятностных узлов: {soft_nodes})")
 
-    # Нерешённый граф не должен затирать решённый: иначе эксперимент
-    # «--refine 0» молча испортит results/graphs/<task>.json, и следующий
-    # запуск C++ честно покажет FAIL там, где всё работало.
+    # An unsolved graph must not overwrite a solved one: otherwise `--refine 0`
+    # silently corrupts results/graphs/<task>.json and the next C++ run honestly
+    # reports FAIL where everything used to work.
     solved = best.acc_examples >= 1.0 and best.bit_exact and table_ok
     name = f"{task.name}.json" if solved else f"{task.name}.unsolved.json"
     path = out_dir / name
@@ -142,11 +135,11 @@ def report(task: Task, result: TrainResult, out_dir: Path) -> dict:
 
 
 def build_structural(names: list[str], out_dir: Path) -> int:
-    """Собрать структурный граф и проверить его на всей таблице.
+    """Build a structural graph and verify it on the whole table.
 
-    Обучение здесь не участвует: структура задана явно. Нужно это для задач,
-    на которых обучение не сходится, но C++-движок всё равно должен быть
-    проверен на полном переборе.
+    No training involved: the structure is given explicitly. Needed for tasks where
+    training does not converge but the C++ engine still has to be checked over the
+    full table.
     """
     from .structural import STRUCTURAL
 
@@ -198,13 +191,13 @@ def build_structural(names: list[str], out_dir: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
-    # Консоль Windows по умолчанию не в UTF-8 — иначе русский текст в логе
-    # превращается в кракозябры при перенаправлении вывода в файл.
+    # The Windows console is not UTF-8 by default; without this the Russian log
+    # text turns into mojibake once output is redirected to a file.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
-    torch.set_num_threads(1)  # тензоры крошечные, потоки только мешают
+    torch.set_num_threads(1)  # tensors are tiny; threads only get in the way
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
@@ -276,10 +269,9 @@ def main(argv: list[str] | None = None) -> int:
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
         out = RESULTS_DIR / "diff_graph_training.json"
 
-        # Сводка накопительная. Разные задачи требуют разного базиса (--ops один
-        # на запуск), поэтому их обучают отдельными командами; если бы каждый
-        # запуск затирал файл целиком, в нём оставалась бы только последняя
-        # задача. Задачи, которых в этом запуске не было, сохраняются как есть.
+        # The summary is cumulative. Different tasks need different bases (``--ops``
+        # is per run), so they are trained by separate commands; rewriting the file
+        # each run would keep only the last task. Tasks absent here are preserved.
         tasks_out = dict(summaries)
         if out.exists():
             try:
@@ -287,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                 for name, entry in (prev.get("tasks") or {}).items():
                     tasks_out.setdefault(name, entry)
             except (OSError, json.JSONDecodeError):
-                pass   # битый файл не должен ронять обучение
+                pass   # a corrupt file must not abort the training run
 
         payload = {
             "engine": "torch-diffgraph",
@@ -306,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"  Сводка: {out}")
 
-    # Код возврата — сигнал для скриптов: все задачи должны быть решены.
+    # Exit code is the signal for scripts: every task must be solved.
     all_ok = all(s["accuracy_examples"] >= 1.0 and s["bit_exact"] for s in summaries.values())
     return 0 if all_ok else 1
 

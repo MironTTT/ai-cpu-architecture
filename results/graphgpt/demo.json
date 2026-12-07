@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "mode": "generate",
+  "graph": "results/graphs/graphgpt.json",
+  "prompt": "once upon a time",
+  "temperature": 0.900000,
+  "top_k": 8,
+  "seed": 42,
+  "tokens": 71,
+  "sentences": 7,
+  "text": "Once upon a time there was a little girl named lily. She was so excited. He asked his mom and dad said, I have a new toy. One day, lily saw a small boy named timmy. He wanted to do something else. One day, he saw that the cat, and it was so surprised when he got a towel and ran away. The end.",
+  "continuation": "There was a little girl named lily. She was so excited. He asked his mom and dad said, I have a new toy. One day, lily saw a small boy named timmy. He wanted to do something else. One day, he saw that the cat, and it was so surprised when he got a towel and ran away. The end.",
+  "ids": [29, 10, 9, 30, 42, 53, 27, 4, 12, 10, 17, 105, 4, 11, 72, 16, 37, 6, 180, 22, 7, 50, 82, 9, 116, 157, 4, 32, 19, 7, 27, 40, 9, 212, 67, 53, 52, 4, 11, 47, 8, 109, 88, 549, 4, 32, 19, 7, 11, 40, 20, 5, 191, 7, 6, 13, 10, 17, 455, 51, 11, 96, 9, 1166, 6, 95, 85, 4, 5, 164, 4],
+  "timing_us_per_token": {"graph": 314.905556, "search": 758.419444},
+  "width": 512,
+  "order": 2,
+  "n_words": 3693
+}

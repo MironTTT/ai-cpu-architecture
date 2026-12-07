@@ -1,18 +1,7 @@
-"""Затвердевший концепт-граф: исполнение на NumPy и экспорт в C++.
+"""Hardened concept graph: NumPy execution and C++ export.
 
-Формат — то же расширение ``diffgraph``, но с ``"mode": "concept"`` и
-``"width"``. Отличия от битового графа:
-
-* узел хранит не одно число, а вектор длины ``width``; все операции —
-  поэлементные;
-* входов у графа не ``width·каналы``, а ``каналы``: каждый входной узел несёт
-  вектор. Поэтому ``n_inputs`` в JSON — число каналов, а не скаляров;
-* выход считывается не как значение узла, а как **сходство** выходного вектора
-  с вектором запроса: ``clamp(mean(out ⊙ query), 0, 1)``. Такой выход — число
-  из ``[0, 1]``, то есть уверенность, а не бит.
-
-Числа обязаны совпадать с C++ побитово (в пределах float32), поэтому
-``simulate`` — прямая построчная копия ``executeConceptInto``.
+Same ``diffgraph`` format plus ``"mode": "concept"`` and ``"width"``: ``n_inputs``
+counts channels, slots hold vectors, readout is ``clamp(mean(out * query), 0, 1)``.
 """
 
 from __future__ import annotations
@@ -30,24 +19,17 @@ FORMAT = "diffgraph"
 VERSION = 1
 MODE = "concept"
 
-#: Базис концепт-графа. ``BIND`` — это ``SOFT_AND`` для векторов (±1-алгебра),
-#: ``GATE`` — это ``THRESHOLD``, ``NEG`` — дополнение, ``BLEND`` — ``AVG``,
-#: ``COPY`` — тождество.
+#: Concept basis. ``BIND`` is ``SOFT_AND`` for vectors (+-1 algebra), ``GATE`` is
+#: ``THRESHOLD``, ``NEG`` -- complement, ``BLEND`` -- ``AVG``, ``COPY`` -- identity.
 CONCEPT_OPS: tuple[str, ...] = ("BIND", "BLEND", "NEG", "GATE", "COPY")
 
-#: Унарные операции: второй источник не читается.
+#: Unary operations: the second source is not read.
 CONCEPT_UNARY = frozenset({"NEG", "GATE", "COPY"})
 
-#: Наборы операций для экспериментов.
+#: Operation sets for experiments.
 #:
-#: ``affine`` добавлен на этапе 7. В ±1-алгебре ``BLEND(a, b) = (a + b) / 2``,
-#: поэтому аффинная комбинация «A минус B плюс C» выражается через него только
-#: с потерянными коэффициентами: ``BLEND(BLEND(A, C), NEG(B))`` даёт
-#: ``A/4 + C/4 - B/2`` — слагаемые уже не равноправны, и «король − мужчина +
-#: женщина» перестаёт быть той операцией, которую все имеют в виду. Поэтому
-#: базис расширен двумя поэлементными операциями: ``PLUS(a, b) = a + b`` и
-#: ``MINUS(a, b) = a - b``. Это ровно те же действия, что и у ``BLEND``, но без
-#: деления пополам: они не меняют масштаб и остаются линейными по входам.
+#: ``affine`` adds ``PLUS``/``MINUS``: ``BLEND`` halves, so ``A - B + C`` built
+#: from it gets unequal terms (``A/4 + C/4 - B/2``); the linear pair does not.
 OP_SETS: dict[str, tuple[str, ...]] = {
     "soft": CONCEPT_OPS,
     "bind": ("BIND", "NEG"),
@@ -56,7 +38,7 @@ OP_SETS: dict[str, tuple[str, ...]] = {
 
 
 def apply_concept(op: str, a: np.ndarray, b: np.ndarray, thr: float) -> np.ndarray:
-    """Поэлементная семантика — копия ``applyConceptOp`` в C++."""
+    """Element-wise semantics -- a copy of ``applyConceptOp`` in C++."""
     if op == "BIND":
         return a * b
     if op == "BLEND":
@@ -80,10 +62,10 @@ def arity_of(op: str) -> int:
 
 @dataclass
 class HardConceptGraph:
-    """Дискретный концепт-граф: ровно то, что исполнит C++.
+    """Discrete concept graph: exactly what C++ executes.
 
-    Индексация как в битовом графе: ``0..n_channels-1`` — входные каналы,
-    ``n_channels + j`` — узел ``j``. Значение слота — вектор ``[width]``.
+    Indexing as in the bit graph: ``0..n_channels-1`` are input channels,
+    ``n_channels + j`` is node ``j``; a slot value is a ``[width]`` vector.
     """
 
     task: str
@@ -98,7 +80,6 @@ class HardConceptGraph:
     conf_grid: tuple[float, ...] = DEFAULT_CONF
     meta: dict[str, Any] = field(default_factory=dict)
 
-    # ------------------------------------------------------------------
     @property
     def n_channels(self) -> int:
         return len(self.channels)
@@ -109,19 +90,18 @@ class HardConceptGraph:
 
     @property
     def n_inputs(self) -> int:
-        """Скалярных входов: каналы × ширина (как их видит движок)."""
+        """Scalar input count: channels x width (how the engine sees them)."""
         return self.n_channels * self.width
 
     @property
     def n_outputs(self) -> int:
         return len(self.out)
 
-    # ------------------------------------------------------------------
     def simulate(self, x: np.ndarray) -> np.ndarray:
-        """Исполнить на батче: ``x [N, n_channels, width]`` -> ``[N, n_out]``.
+        """Run a batch: ``x [N, n_channels, width]`` -> ``[N, n_out]``.
 
-        Векторизовано по строкам, но строго в том же порядке операций, что и
-        C++: значение узла зависит только от более ранних слотов.
+        Vectorized over rows, but in the same operation order as C++: a node's
+        value depends only on earlier slots.
         """
         x = np.asarray(x, dtype=np.float32)
         if x.ndim == 2:
@@ -150,9 +130,8 @@ class HardConceptGraph:
             predicted_positive=int(got.sum()),
         )
 
-    # ------------------------------------------------------------------
     def reachable(self) -> list[int]:
-        """Узлы, от которых зависит выход (в порядке вычисления)."""
+        """Nodes the output depends on (in evaluation order)."""
         needed: set[int] = set()
         stack = list(self.out) + [self.query_channel]
         while stack:
@@ -165,7 +144,7 @@ class HardConceptGraph:
         return sorted(needed)
 
     def pruned(self) -> "HardConceptGraph":
-        """Выбросить узлы, не влияющие на выход, и перенумеровать индексы."""
+        """Drop nodes that do not affect the output and renumber indices."""
         keep = self.reachable()
         if len(keep) == self.n_nodes:
             return self
@@ -207,7 +186,6 @@ class HardConceptGraph:
             )
         return "\n".join(lines)
 
-    # ------------------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         nodes: list[dict[str, Any]] = [{"op": "INPUT"} for _ in range(self.n_channels)]
         for j, op in enumerate(self.ops):
@@ -285,14 +263,13 @@ class HardConceptGraph:
     def load(cls, path: Path) -> "HardConceptGraph":
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
-    # ------------------------------------------------------------------
     def dataset(self, split: str = "full"):
-        """Пересоздать таблицу, на которой проверялся граф."""
+        """Recreate the table the graph was validated on."""
         task = CONCEPT_TASKS[self.task]
         return task.rows(split=split)
 
     def verify_dataset(self) -> None:
-        """Проверить, что спецификация датасета согласована с графом."""
+        """Check that the dataset spec agrees with the graph."""
         task = CONCEPT_TASKS[self.task]
         if task.width != self.width:
             raise ValueError("ширина в графе не совпадает с задачей")

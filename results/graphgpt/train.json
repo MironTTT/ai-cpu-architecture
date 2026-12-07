@@ -1,0 +1,67 @@
+{
+  "model": "graphgpt",
+  "corpus": "data/graphgpt/corpus.txt",
+  "stories": 2189,
+  "width": 512,
+  "order": 2,
+  "n_words": 3693,
+  "params": 2677760,
+  "best": {
+    "epoch": 7,
+    "train_loss": 3.1587,
+    "val_top1": 0.29438,
+    "val_ppl": 37.156,
+    "unigram_top1": 0.01792
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 4.22778,
+      "val_top1": 0.26376,
+      "val_ppl": 45.097
+    },
+    {
+      "epoch": 2,
+      "train_loss": 3.73786,
+      "val_top1": 0.27905,
+      "val_ppl": 39.9
+    },
+    {
+      "epoch": 3,
+      "train_loss": 3.57382,
+      "val_top1": 0.28183,
+      "val_ppl": 38.231
+    },
+    {
+      "epoch": 4,
+      "train_loss": 3.45101,
+      "val_top1": 0.28837,
+      "val_ppl": 37.068
+    },
+    {
+      "epoch": 5,
+      "train_loss": 3.34369,
+      "val_top1": 0.2891,
+      "val_ppl": 36.633
+    },
+    {
+      "epoch": 6,
+      "train_loss": 3.24363,
+      "val_top1": 0.29229,
+      "val_ppl": 36.605
+    },
+    {
+      "epoch": 7,
+      "train_loss": 3.1587,
+      "val_top1": 0.29438,
+      "val_ppl": 37.156,
+      "unigram_top1": 0.01792
+    },
+    {
+      "epoch": 8,
+      "train_loss": 3.10267,
+      "val_top1": 0.29417,
+      "val_ppl": 37.748
+    }
+  ]
+}

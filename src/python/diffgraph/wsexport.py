@@ -1,18 +1,7 @@
-"""Экспорт графа на словах в JSON и независимое исполнение на numpy.
+"""Word-graph JSON export and an independent numpy executor.
 
-Зачем отдельный модуль
-----------------------
-``csexport.HardConceptGraph`` исполняет граф, у которого ответ — число из
-``[0, 1]``. Здесь ответ — слово, поэтому отличаются две вещи: считывание
-(поиск по лексикону) и разметка JSON (в ней появляется ``lexicon`` и параметры
-генератора таблицы). Всё остальное — те же поля ``nodes/in/outputs``, чтобы
-C++ мог разобрать файл тем же кодом.
-
-Проверка независимости
-----------------------
-``simulate`` — это numpy-реализация ядра, написанная отдельно от C++ и от
-torch. Совпадение трёх реализаций (Python-torch, Python-numpy, C++) на одной
-таблице и есть доказательство, что граф экспортирован корректно.
+Same ``nodes/in/outputs`` schema as the concept export plus ``readout`` and
+``dataset``; torch, numpy and C++ agreeing on one table proves the export.
 """
 
 from __future__ import annotations
@@ -31,8 +20,6 @@ from .wsgraph import retrieve
 
 @dataclass
 class WordScore:
-    """Результат поиска по лексикону."""
-
     n_rows: int = 0
     n_correct: int = 0
     accuracy: float = 0.0
@@ -52,7 +39,7 @@ class WordScore:
 def score_outputs(
     cos: np.ndarray, y: np.ndarray
 ) -> WordScore:
-    """Посчитать точность и отрывы по матрице косинусов ``[N, n_words]``."""
+    """Accuracy and margins from a cosine matrix ``[N, n_words]``."""
     n, nw = cos.shape
     pred = cos.argmax(axis=1)
     correct = cos[np.arange(n), y]
@@ -72,12 +59,7 @@ def score_outputs(
 
 
 def analyze_word(graph: "HardWordGraph", ds: Any) -> dict[str, Any]:
-    """Полный разбор качества: точность, косинус, отрывы, срезы.
-
-    Один прогон по таблице даёт всё: и ответы, и матрицу косинусов. Срезы —
-    по ролям вопросов, по глубине (простая/составная строка) и по знакомству
-    слов с обучением.
-    """
+    """Full quality report: accuracy, cosine, margins, per-role/depth/seen slices."""
     from .word import ROLE_ORDER
 
     pred, cos = graph.predict(ds.x, exclude=getattr(ds, "exclude", None))
@@ -122,7 +104,7 @@ def analyze_word(graph: "HardWordGraph", ds: Any) -> dict[str, Any]:
 
 @dataclass
 class HardWordGraph:
-    """Затвердевший граф: операции и связи — целые числа, пороги — числа."""
+    """Frozen graph: integer ops and edges, plain-float thresholds."""
 
     task: str
     channels: tuple[str, ...]
@@ -137,7 +119,6 @@ class HardWordGraph:
     dataset: dict[str, Any] = field(default_factory=dict)
     meta: dict[str, Any] = field(default_factory=dict)
 
-    # ------------------------------------------------------------------
     @property
     def n_inputs(self) -> int:
         return len(self.channels)
@@ -150,13 +131,10 @@ class HardWordGraph:
     def lexicon(self) -> Lexicon:
         return get_lexicon(self.kind, self.width)
 
-    # ------------------------------------------------------------------
     def simulate(self, x: np.ndarray) -> np.ndarray:
-        """Прогнать таблицу: ``x [N, K, width]`` -> ``out [N, width]``.
+        """Run the table: ``x [N, K, width]`` -> ``out [N, width]``.
 
-        Узлы применяются по всем строкам сразу: значение слота — массив
-        ``[N, width]``, а операция поэлементна, поэтому цикл идёт по узлам
-        (их 2–4), а не по строкам (их 15 000).
+        Ops apply to all rows at once, so the loop runs over nodes, not rows.
         """
         x = np.asarray(x, dtype=np.float32)
         vals: list[np.ndarray] = [x[:, k, :] for k in range(self.n_inputs)]
@@ -171,29 +149,18 @@ class HardWordGraph:
         return out
 
     def out_weights(self) -> list[float]:
-        """В затвердевшем графе выход — один слот (вес 1)."""
         return [1.0] * len(self.out)
 
-    # ------------------------------------------------------------------
     def predict(
         self,
         x: np.ndarray,
         chunk: int = 4096,
         exclude: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """``(индексы слов, косинусы [N, n_words])``.
+        """``(word indices, cosines [N, n_words])``.
 
-        Таблица прогоняется кусками: на 15 000 строках сразу пришлось бы держать
-        по вектору ``[N, width]`` на каждый слот, а это сотни мегабайт. Кусок в
-        4096 строк даёт пик около 60 МБ и ту же точность.
-
-        ``exclude [N, k]`` — индексы слов, которые нельзя выбирать ответом.
-        Нужно ровно для одного: в аналогиях ``A − B + C`` сам ``A`` почти всегда
-        ближе всех к ``A − B + C`` (``cos(king, king − man + woman) = 0.86``), и
-        без исключения входов задача измеряла бы не аналогию, а тождество. Это
-        стандартная практика в литературе по word2vec-аналогиям, и она
-        применяется **одинаково** в Python и в C++ (в отчёте видно и число без
-        исключения).
+        Chunked to bound memory; 15k rows x width per slot would take hundreds
+        of MB. ``exclude`` forbids words as answers, so ``A - B + C`` is not ``A``.
         """
         x = np.asarray(x, dtype=np.float32)
         words = self.lexicon.words()[: self.n_words]
@@ -216,9 +183,7 @@ class HardWordGraph:
         _, cos = self.predict(x, exclude=exclude)
         return score_outputs(cos, np.asarray(y, dtype=np.int64))
 
-    # ------------------------------------------------------------------
     def text(self) -> str:
-        """Структура в читаемом виде."""
         def nm(i: int) -> str:
             return self.channels[i] if i < self.n_inputs else f"n{i - self.n_inputs}"
 
@@ -236,7 +201,7 @@ class HardWordGraph:
 
     @property
     def depth(self) -> int:
-        """Сколько связок в самой длинной цепочке до выхода."""
+        """Number of binds in the longest chain to the output."""
         depth = [0] * (self.n_inputs + self.n_nodes)
         for j in range(self.n_nodes):
             a, b = self.src[j]
@@ -246,9 +211,8 @@ class HardWordGraph:
             depth[self.n_inputs + j] = d
         return max((depth[s] for s in self.out), default=0)
 
-    # ------------------------------------------------------------------
     def pruned(self) -> "HardWordGraph":
-        """Выбросить узлы, от которых ничего не зависит."""
+        """Drop nodes the output does not depend on."""
         keep: set[int] = set()
         stack = list(self.out)
         while stack:
@@ -276,7 +240,6 @@ class HardWordGraph:
         out = [new_id[s] if s >= self.n_inputs else s for s in self.out]
         return replace(self, ops=ops, src=src, thr=thr, out=out)
 
-    # ------------------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         nodes: list[dict[str, Any]] = [{"op": "INPUT"} for _ in range(self.n_inputs)]
         for j, op in enumerate(self.ops):
@@ -350,16 +313,15 @@ class HardWordGraph:
         )
         return path
 
-    # ------------------------------------------------------------------
     def verify_dataset(self) -> tuple[bool, str]:
-        """Сверить контрольные суммы с таблицей, сгенерированной заново."""
+        """Compare stored checksums with a freshly generated table."""
         from .word import WordTask
 
         ds = self.dataset
         if not ds:
             return False, "в файле нет описания таблицы"
         if self.kind.startswith("glove"):
-            # Этап 7: у задачи свой генератор строк (факты, цепочки, аналогии).
+            # Stage 7: semantic tasks have their own row generator.
             from .semtask import task_from_dataset
 
             task = task_from_dataset(ds, self.kind, self.width, self.channels)

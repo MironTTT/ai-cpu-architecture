@@ -1,30 +1,7 @@
-"""Обучение графа на словах: та же схема, что на этапе 5, но потеря другая.
+"""Word-graph training: the concept recipe with a different loss.
 
-Какая потеря используется
--------------------------
-Основная — **перекрёстная энтропия по лексикону**::
-
-    ``L = -log softmax_w( cos(out, W_w) / τ )[ответ]``
-
-Это буквально то, что потом измеряется (``argmax`` по косинусу), только
-дифференцируемое по всем 500 кандидатам сразу: правильное слово тянется к
-выходу, остальные 499 отталкиваются. Вторая, ``loss="cos"``, — наивная
-``1 - cos(out, W_ответ)``.
-
-Обе работают: на ``svo1`` обе доходят до 100% за 50 шагов, разница лишь в
-скорости (перекрёстная энтропия — вдвое быстрее: 1.0 с против 2.1 с на один
-рестарт). Наивная потеря не вырождена, потому что ``out = fact`` даёт
-``cos(fact, S) ≈ 0``: слагаемые связаны с **разными** ролями, и произведение
-роль-векторов «расцепляет» их со словом. Косинус 0.577 появляется только после
-правильного развязывания. Но перекрёстная энтропия всё равно лучше: она
-оптимизирует ровно тот критерий, который проверяется в отчёте.
-
-Схема обучения
---------------
-Та же, что в ``cstrain``: несколько рестартов, температура Gumbel-Softmax по
-косинусу от 2.0 до 0.1, затвердевание после 35% шагов, оценка на подвыборке,
-лучший рестарт — по числу верных ответов. Никаких «написанных руками» связей:
-если граф нашёл ``BIND``, это видно в структуре, и её можно проверить глазами.
+Main loss is cross-entropy over lexicon cosines (a differentiable version of
+the argmax readout); ``loss="cos"`` is the naive ``1 - cos(out, target)`` ablation.
 """
 
 from __future__ import annotations
@@ -47,7 +24,7 @@ from .wsgraph import WordGraph, WordShape, cosine
 
 @dataclass
 class WordTrainConfig:
-    """Гиперпараметры. Значения по умолчанию подобраны под 500 слов."""
+    """Hyperparameters; defaults tuned for the 500-word lexicon."""
 
     n_nodes: int = 4
     steps: int = 700
@@ -60,8 +37,8 @@ class WordTrainConfig:
     eval_every: int = 50
     eval_rows: int = 1024
     softmax_tau: float = 0.1
-    loss: str = "ce"          # "ce" — по лексикону, "cos" — наивная (для абляций)
-    ops: str = "soft"         # "soft" — все пять, "bind" — только BIND и NEG
+    loss: str = "ce"          # "ce" over the lexicon, "cos" naive (ablation)
+    ops: str = "soft"         # "soft" all five ops, "bind" BIND/NEG only
     refine_steps: int = 0
     refine_rows: int = 512
     curriculum: bool = False
@@ -73,7 +50,7 @@ class WordTrainConfig:
 
 @dataclass
 class WordResult:
-    """Итог обучения: затвердевший граф и все измерения."""
+    """Training outcome: frozen graph plus all measurements."""
 
     task: WordTask
     graph: HardWordGraph
@@ -118,12 +95,10 @@ def _valid_word(g: HardWordGraph, src: list[tuple[int, int]], out: list[int]) ->
 def _neighbors_word(
     g: HardWordGraph, ops: tuple[str, ...] = CONCEPT_OPS
 ) -> Iterable[HardWordGraph]:
-    """Дискретные правки: операция, ребро, выход, вставка связки.
+    """Discrete edits: operation, edge, output, and appending a bind.
 
-    ``ops`` — допустимый набор операций. На этапе 7 он бывает шире ``CONCEPT_OPS``
-    (``affine`` добавляет ``PLUS``/``MINUS``), и локальный поиск обязан
-    пользоваться тем же набором, что и градиент, иначе добивка «не видит»
-    правильной операции и портит найденное.
+    ``ops`` must match the gradient pass set, else refinement cannot see the
+    right operation and can ruin a good graph.
     """
     from dataclasses import replace
 
@@ -187,7 +162,7 @@ def refine_word(
     ops: tuple[str, ...] = CONCEPT_OPS,
     exclude: np.ndarray | None = None,
 ) -> HardWordGraph:
-    """Локальный поиск по дискретным правкам (страховка, если градиент застрял)."""
+    """Local search over discrete edits, as a fallback when the gradient stalls."""
     rng = random.Random(seed)
     idx = _subset_idx(full.n_rows, rows, seed)
     x_s, y_s = full.x[idx], full.y[idx]
@@ -237,7 +212,7 @@ def train_word(
     full: WordDataset | None = None,
     train: WordDataset | None = None,
 ) -> WordResult:
-    """Обучить структуру графа и вернуть затвердевший граф с оценкой."""
+    """Train the graph structure; return the frozen graph with scores."""
     cfg = cfg or WordTrainConfig()
     full = full or task.rows("full")
     train = train or task.rows("train")
@@ -274,10 +249,9 @@ def train_word(
     history: list[dict[str, Any]] = []
 
     for restart in range(cfg.restarts):
-        # Гумбель-шум в forward берётся из глобального генератора torch, поэтому
-        # без этого вызова два запуска одной команды давали разные (эквивалентные,
-        # но разные по записи) деревья: BIND(q_role, BIND(q_clause, fact)) или
-        # BIND(q_clause, BIND(fact, q_role)). Инициализация уже сеялась, шум — нет.
+        # Gumbel noise comes from the global torch RNG, so without reseeding here two
+        # runs of the same command produced different (equivalent) trees, e.g.
+        # BIND(q_role, BIND(q_clause, fact)) vs BIND(q_clause, BIND(fact, q_role)).
         torch.manual_seed(cfg.seed + restart)
         model = WordGraph(shape, ops=ops, seed=cfg.seed + restart)
         opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)
@@ -324,14 +298,12 @@ def train_word(
                         f"точность {sc[0] * 100:6.2f}%  cos {sc[1]:.4f}  "
                         f"узлов {cand.n_nodes}"
                     )
-                # Из двух одинаково точных графов лучше тот, где узлов меньше:
-                # лишний узел почти всегда означает, что поиск нашёл решение
-                # «в обход» (например, домножил ответ на fact⊙fact).
+                # Equal accuracy: prefer fewer nodes; an extra node usually means the
+                # search took a detour (e.g. multiplying the answer by fact*fact).
                 key = (sc[0], -cand.n_nodes, sc[1])
                 if best is None or key > best[0]:
                     best = (key, cand, sc[0], float(loss.detach()))
-                # 100% на подвыборке и граф уже минимален — дальше только
-                # подгонка отрывов. Останавливаемся, чтобы не жечь время.
+                # 100% with a minimal graph: more steps would only widen margins.
                 if cfg.early_stop and sc[0] == 1.0 and cand.n_nodes <= cfg.stop_nodes:
                     break
         if (best is not None and best[0][0] == 1
@@ -388,6 +360,5 @@ def _score_eval(
     y: torch.Tensor,
     exclude: np.ndarray | None = None,
 ) -> tuple[float, float]:
-    """Быстрая оценка на подвыборке: точность и средний косинус."""
     sc = g.evaluate(x.numpy(), y.numpy(), exclude)
     return (round(sc.accuracy, 6), round(sc.mean_cos, 6))

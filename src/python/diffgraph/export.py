@@ -1,41 +1,7 @@
-"""Затвердевание обученного графа и экспорт в формат C++-движка.
+"""Export a trained graph to the C++ engine format.
 
-Здесь нет PyTorch: на вход приходит уже дискретная структура (списки индексов),
-на выходе — либо JSON для C++, либо симуляция (целочисленная или float).
-
-Два режима исполнения
----------------------
-``execution: "int"`` — все узлы жёсткие, значения остаются в {0, 1}, C++ считает
-побитово. Это точная арифметика, и её можно сверить с целочисленной
-симуляцией один в один.
-
-``execution: "float"`` — в графе есть хотя бы один вероятностный узел
-(``AVG``, ``SOFT_NOT``, ``THRESHOLD`` и т.п.). Значения выходят за пределы
-{0, 1}, поэтому C++ обязан считать на ``float``. Жёсткие узлы в этом режиме
-исполняются своими полиномиальными формами — на битах они дают тот же
-результат, что и побитовые.
-
-Формат JSON (``format: "diffgraph"``)
--------------------------------------
-::
-
-    {
-      "format": "diffgraph", "version": 1,
-      "task": "parity4",
-      "n_inputs": 4, "n_outputs": 1,
-      "execution": "int",
-      "nodes": [
-        {"op": "INPUT"}, {"op": "INPUT"}, {"op": "INPUT"}, {"op": "INPUT"},
-        {"op": "XOR", "in": [0, 1]},
-        {"op": "THRESHOLD", "in": [3], "thr": 0.5},
-        ...
-      ],
-      "outputs": [6],
-      "meta": {...}
-    }
-
-Узлы идут в топологическом порядке, поэтому ``in`` — это просто индексы более
-ранних узлов, ровно как ``Node::in[]`` в C++.
+No PyTorch here: input is a discrete structure, output is JSON or a simulation.
+``execution`` is "int" ({0,1} nodes, bit-exact in C++) or "float" (soft nodes).
 """
 
 from __future__ import annotations
@@ -54,10 +20,10 @@ VERSION = 1
 
 
 def apply_int(op: str, a: int, b: int) -> int:
-    """Целочисленная семантика операции — точная копия switch в executeInto().
+    """Integer op semantics -- an exact copy of the switch in executeInto().
 
-    Любое расхождение здесь означает, что обученный граф в C++ будет вести
-    себя иначе, поэтому эта функция используется и для проверки при экспорте.
+    Any divergence means the trained graph behaves differently in C++, so this is
+    also used as an export-time check.
     """
     if op == "AND":
         return a & b
@@ -77,10 +43,10 @@ def apply_int(op: str, a: int, b: int) -> int:
 
 
 def apply_float(op: str, a: float, b: float, thr: float = 0.5) -> float:
-    """Семантика на ``float`` — копия executeFloatInto() в C++.
+    """Float semantics -- a copy of executeFloatInto() in C++.
 
-    Жёсткие операции считаются своими полиномиальными формами: на битах они
-    дают ровно булев результат, а на числах из [0, 1] — гладкое продолжение.
+    Hard ops use their polynomial forms: exact on bits, smooth continuation on
+    [0, 1].
     """
     if op in ("AND", "SOFT_AND", "MUL"):
         return a * b
@@ -109,9 +75,10 @@ def arity_of(op: str) -> int:
 
 @dataclass
 class HardGraph:
-    """Дискретный граф: то, что реально исполнит C++.
+    """Discrete graph -- what C++ actually executes.
 
-    Индексация: ``0 .. n_inputs-1`` — входы задачи, ``n_inputs + j`` — узел ``j``.
+    Indices: ``0..n_inputs-1`` are task inputs, ``n_inputs + j`` is node ``j``.
+    Nodes are topological, so ``src`` points only at earlier indices (``Node::in[]``).
     """
 
     task: str
@@ -123,7 +90,7 @@ class HardGraph:
     thr: list[float] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
 
-    # ---------- построение ----------
+    # construction
     @classmethod
     def from_structure(
         cls,
@@ -157,7 +124,7 @@ class HardGraph:
 
     @property
     def execution(self) -> str:
-        """``"float"``, если в графе есть хоть один вероятностный узел."""
+        """``"float"`` if the graph has at least one probabilistic node."""
         return "float" if any(op in SOFT_OPS for op in self.ops) else "int"
 
     @property
@@ -167,7 +134,7 @@ class HardGraph:
     def threshold(self, j: int) -> float:
         return self.thr[j] if j < len(self.thr) else 0.5
 
-    # ---------- анализ ----------
+    # analysis
     def is_valid_dag(self) -> bool:
         for j, (a, b) in enumerate(self.src):
             node = self.n_inputs + j
@@ -184,7 +151,7 @@ class HardGraph:
         return sum(arity_of(op) for op in self.ops)
 
     def simulate(self, inputs: Sequence[int]) -> list[int]:
-        """Прогон на целых числах — то же, что сделает C++."""
+        """Integer run -- identical to what C++ does."""
         vals = [int(v) for v in inputs]
         for j, op in enumerate(self.ops):
             a, b = self.src[j]
@@ -192,7 +159,7 @@ class HardGraph:
         return [vals[o] for o in self.outputs]
 
     def simulate_float(self, inputs: Sequence[float]) -> list[float]:
-        """Прогон на float — то же, что сделает float-путь C++."""
+        """Float run -- identical to the C++ float path."""
         vals = [float(v) for v in inputs]
         for j, op in enumerate(self.ops):
             a, b = self.src[j]
@@ -200,10 +167,10 @@ class HardGraph:
         return [vals[o] for o in self.outputs]
 
     def simulate_all(self, x: np.ndarray) -> np.ndarray:
-        """Все строки сразу, векторизованно: ``X [N, n_in]`` -> ``[N, n_out]``.
+        """All rows at once, vectorized: ``X [N, n_in]`` -> ``[N, n_out]``.
 
-        Нужно для add8: построчная симуляция 65 536 строк на каждой оценке
-        кандидата занимала бы секунды.
+        Needed for add8: per-row simulation of 65536 rows on every candidate
+        evaluation would take seconds.
         """
         vals: list[np.ndarray] = [x[:, i].astype(np.int64) for i in range(self.n_inputs)]
         for op, (a, b) in zip(self.ops, self.src):
@@ -228,7 +195,7 @@ class HardGraph:
         return np.stack([vals[o] for o in self.outputs], axis=1)
 
     def simulate_all_nodes(self, x: np.ndarray) -> np.ndarray:
-        """Значения ВСЕХ узлов на всех строках: ``[N, n_inputs + n_nodes]``."""
+        """Values of ALL nodes on all rows: ``[N, n_inputs + n_nodes]``."""
         vals: list[np.ndarray] = [x[:, i].astype(np.int64) for i in range(self.n_inputs)]
         for op, (a, b) in zip(self.ops, self.src):
             va, vb = vals[a], vals[b]
@@ -252,7 +219,7 @@ class HardGraph:
         return np.stack(vals, axis=1)
 
     def simulate_all_float(self, x: np.ndarray) -> np.ndarray:
-        """Все строки сразу на float32 — зеркало executeFloatInto()."""
+        """All rows at once in float32 -- mirrors executeFloatInto()."""
         vals: list[np.ndarray] = [x[:, i].astype(np.float32) for i in range(self.n_inputs)]
         for j, (op, (a, b)) in enumerate(zip(self.ops, self.src)):
             va, vb = vals[a], vals[b]
@@ -281,15 +248,12 @@ class HardGraph:
         return np.stack([vals[o] for o in self.outputs], axis=1)
 
     def with_output_threshold(self, thr: float = 0.5) -> "HardGraph":
-        """Обернуть выход мягкого графа в явный узел ``THRESHOLD``.
+        """Wrap the output of a soft graph in an explicit ``THRESHOLD`` node.
 
-        Мягкий граф выдаёт **вероятность**, а не бит. Бит получается сравнением
-        с порогом, и этот порог лучше сделать узлом графа, чем неявным
-        соглашением загрузчика: тогда решение видно в структуре, его можно
-        обучать и его исполняет C++.
-
-        На значениях из [0, 1] замена ``x >= 0.5`` на ``THRESHOLD(x)``
-        ничего не меняет, поэтому точность сохраняется.
+        A soft graph yields a probability; making the threshold a node (not a
+        loader convention) keeps the decision visible, trainable and executable by
+        C++. On [0, 1], ``THRESHOLD(x)`` equals ``x >= 0.5``, so accuracy is
+        unchanged.
         """
         if not self.is_soft:
             return self
@@ -316,11 +280,10 @@ class HardGraph:
         return g
 
     def pruned(self) -> "HardGraph":
-        """Отрезать узлы, недостижимые из выходов.
+        """Drop nodes unreachable from the outputs.
 
-        Обучение часто оставляет «мусорные» узлы, которые никто не читает.
-        Они стоят такта на каждом примере, поэтому перед экспортом убираются.
-        Индексы входов при этом не меняются.
+        Training leaves dead nodes nobody reads; they cost a tick per example, so
+        they are removed before export. Input indices are unchanged.
         """
         reach: set[int] = set(self.outputs)
         for j in range(self.n_nodes - 1, -1, -1):
@@ -339,8 +302,8 @@ class HardGraph:
         new_src: list[tuple[int, int]] = []
         for j in kept:
             a, b = self.src[j]
-            # У унарной операции второй слот не читается и может указывать на
-            # узел, которого уже нет в отрезанном графе.
+            # A unary op's second slot is unused and may point at a node that is
+            # gone from the pruned graph.
             ra = remap[a]
             rb = remap[b] if arity_of(self.ops[j]) == 2 else 0
             new_src.append((ra, rb))
@@ -370,7 +333,7 @@ class HardGraph:
         lines += [f"out{o} = {name(i)}" for o, i in enumerate(self.outputs)]
         return "\n".join(lines)
 
-    # ---------- сериализация ----------
+    # serialization
     def to_dict(self) -> dict[str, Any]:
         nodes: list[dict[str, Any]] = [{"op": "INPUT"} for _ in range(self.n_inputs)]
         for j, (op, (a, b)) in enumerate(zip(self.ops, self.src)):

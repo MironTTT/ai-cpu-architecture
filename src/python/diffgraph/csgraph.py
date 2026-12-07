@@ -1,26 +1,7 @@
-"""Дифференцируемый концепт-граф: узлы, которые считают векторами.
+"""Differentiable concept graph: nodes compute over vectors.
 
-Отличие от ``model.py`` ровно одно, но принципиальное: значение слота — не
-скаляр, а вектор длины ``width``. Узел по-прежнему выбирает операцию и два
-источника, только операция применяется **поэлементно**, а источник — это
-вектор целиком.
-
-Почему это не то же самое, что ``width`` независимых графов
-----------------------------------------------------------
-Потому что выбор структуры **общий для всех компонент**. Граф не может
-подключить к узлу «первую компоненту концепта A и третью компоненту концепта
-B»: он подключает концепт целиком. Один узел — одно правило работы с
-concepts, а не с числами. Именно это делает структуру интерпретируемой:
-``n0 = BIND(rule, fact)`` читается как «связать правило с посылкой».
-
-Считывание
-----------
-Выход — не значение узла, а его сходство с каналом запроса:
-``y = clamp(mean(out ⊙ query), 0, 1)``. Сходство — линейная функция от
-выходного вектора, поэтому градиент не вырождается: если узел собрал
-правильную смесь концептов, ошибка падает ещё до того, как структура
-затвердела. Это и есть причина, по которой концепты учатся лучше арифметики:
-у задачи есть **частичный сигнал** (похожесть), а у переноса в сложении его нет.
+A slot holds a ``width`` vector; ops apply element-wise to whole concepts, so one
+node is one rule. Output is the similarity ``clamp(mean(out * query), 0, 1)``.
 """
 
 from __future__ import annotations
@@ -45,10 +26,10 @@ from .csexport import (
 def concept_op_values(
     a: torch.Tensor, b: torch.Tensor, thr: torch.Tensor, ops: tuple[str, ...]
 ) -> torch.Tensor:
-    """Все операции базиса сразу: ``[B, width]`` -> ``[B, width, n_ops]``.
+    """All operations of the basis at once: ``[B, width]`` -> ``[B, width, n_ops]``.
 
-    ``GATE`` — единственная разрывная операция, поэтому для неё используется
-    straight-through: вперёд идёт знак, назад — производная сигмоиды.
+    ``GATE`` is the only discontinuity: forward is the sign, backward the sigmoid
+    derivative (gain 8).
     """
     soft = torch.sigmoid((a - thr) * 8.0)
     hard = torch.where(a >= thr, torch.ones_like(a), -torch.ones_like(a))
@@ -59,8 +40,8 @@ def concept_op_values(
         "NEG": -a,
         "GATE": gate,
         "COPY": a,
-        # Этап 7: линейные операции без деления пополам. Нужны для аналогий
-        # (A − B + C): через один BLEND их не собрать, коэффициенты съедутся.
+        # Linear ops without halving: analogies (A - B + C) cannot be built from a
+        # single BLEND, whose coefficients would collapse.
         "PLUS": a + b,
         "MINUS": a - b,
     }
@@ -68,7 +49,7 @@ def concept_op_values(
 
 
 def one_hot(logits: torch.Tensor, tau: float, hard: bool, noise: bool) -> torch.Tensor:
-    """Gumbel-Softmax либо детерминированный argmax (для оценки)."""
+    """Gumbel-Softmax, or deterministic argmax for evaluation."""
     if noise:
         return F.gumbel_softmax(logits, tau=tau, hard=hard, dim=-1)
     idx = logits.argmax(dim=-1, keepdim=True)
@@ -77,7 +58,7 @@ def one_hot(logits: torch.Tensor, tau: float, hard: bool, noise: bool) -> torch.
 
 @dataclass
 class GraphShape:
-    """Размеры задачи: сколько каналов, узлов и какая ширина вектора."""
+    """Task dimensions: how many channels and nodes, and the vector width."""
 
     n_channels: int
     n_nodes: int
@@ -91,7 +72,7 @@ class GraphShape:
 
 
 class ConceptGraph(nn.Module):
-    """Мягкий концепт-граф: логиты операции, двух источников и выхода."""
+    """Soft concept graph: logits for the operation, both sources and the output."""
 
     def __init__(
         self,
@@ -122,7 +103,6 @@ class ConceptGraph(nn.Module):
             mask[j, : shape.n_channels + j] = True
         self.register_buffer("src_mask", mask)
 
-    # ------------------------------------------------------------------
     @property
     def n_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())
@@ -134,11 +114,10 @@ class ConceptGraph(nn.Module):
         hard: bool,
         noise: bool,
     ) -> torch.Tensor:
-        """Значения всех слотов: ``[B, K + n_nodes, width]``.
+        """Values of all slots: ``[B, K + n_nodes, width]``.
 
-        Общая часть концепт-графа и графа на словах (``wsgraph.WordGraph``):
-        отличаются они только считыванием, а прямой проход по узлам у них
-        одинаковый. Вынесено в метод, чтобы две копии не разошлись.
+        Shared with the word graph (``wsgraph.WordGraph``): they differ only in
+        the readout, so the node loop lives here to keep both in sync.
         """
         src_logits = self.src_logits.masked_fill(~self.src_mask.unsqueeze(1), -1e9)
         src_w = one_hot(src_logits, tau, hard, noise)
@@ -162,13 +141,12 @@ class ConceptGraph(nn.Module):
         noise: bool = True,
         soft_out: bool = True,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        """``x [B, K, width]`` -> ``y [B, n_out]`` и диагностика."""
+        """``x [B, K, width]`` -> ``y [B, n_out]`` plus diagnostics."""
         vals = self.slot_values(x, tau, hard, noise)
 
-        # Во время обучения выход остаётся мягкой смесью слотов: так градиент
-        # получает и «холодный» узел, и сам выбор выхода. Затвердевает он
-        # только на оценке — иначе выбор фиксируется на первом же шаге и
-        # граф скатывается в вырожденное `out = query`.
+        # Keep the output a soft mixture of slots during training: that gives
+        # cold nodes a gradient and lets the output choice move. Hardening it
+        # early freezes the choice on step one and collapses to `out = query`.
         out_w = one_hot(self.out_logits, tau, False if soft_out else hard, noise)
         out_ch = torch.einsum("os,bsd->bod", out_w, vals)
         query = vals[:, self.shape.query_channel, :]
@@ -178,7 +156,6 @@ class ConceptGraph(nn.Module):
         overflow = (vals.abs() - 1.0).clamp(min=0.0)
         return y, {"range_penalty": overflow.pow(2).mean(), "values": vals}
 
-    # ------------------------------------------------------------------
     def hard_structure(
         self,
         task: str,
@@ -187,7 +164,7 @@ class ConceptGraph(nn.Module):
         conf_grid: tuple[float, ...],
         meta: dict[str, Any] | None = None,
     ) -> HardConceptGraph:
-        """Затвердеть: argmax по всем логитам, пороги — в числа."""
+        """Harden: argmax over all logits, thresholds converted to numbers."""
         src = self.src_logits.masked_fill(~self.src_mask.unsqueeze(1), -1e9).argmax(-1)
         ops = self.op_logits.argmax(-1)
         out = self.out_logits.argmax(-1)
@@ -207,7 +184,7 @@ class ConceptGraph(nn.Module):
         return graph.pruned()
 
     def structure_text(self) -> str:
-        """Мягкая структура — для лога во время обучения."""
+        """Soft structure, for logging during training."""
         src = self.src_logits.masked_fill(~self.src_mask.unsqueeze(1), -1e9).argmax(-1)
         ops = self.op_logits.argmax(-1)
         out = self.out_logits.argmax(-1)

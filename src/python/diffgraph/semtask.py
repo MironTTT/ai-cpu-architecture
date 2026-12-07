@@ -1,45 +1,7 @@
-"""Задачи этапа 7: настоящие факты, транзитивность, аналогии.
+"""Stage 7 tasks: real-world facts, transitivity, analogies.
 
-Чем это отличается от этапа 6
------------------------------
-На этапе 6 таблица была синтетической: тройки слов перебирались формулой, и
-единственное, что проверялось, — что ``BIND`` вообще развязывается. Здесь
-таблица состоит из **настоящих утверждений** о мире: «собака ест мясо», «собака
-живёт в доме», «доктор работает в больнице», «Париж во Франции», «стол делают
-из дерева» (если бы стол делали из стали — таблица была бы другая).
-
-Три задачи
-----------
-``facts1``
-    Один факт в строке, три вопроса (кто / что делает / что). Ответ ищется
-    среди 2000 слов, поэтому конкуренты ответа — его семантические соседи:
-    на «собака ест ?» с «мясом» соревнуются «кость», «волк», «корм».
-
-``facts2``
-    Два факта в суперпозиции (по 6 вопросов на строку). Проверяет то же, что
-    ``svo2`` на этапе 6: граф обязан подавить вторую клаузу.
-
-``chain``
-    Транзитивность: «A больше B, B больше C» → кто средний. Факты записаны
-    связками ``A⊙gt + B⊙lt`` и ``B⊙gt + C⊙lt``, а ответ получается
-    композицией: развязать первую связку по ``lt``, вторую по ``gt`` и сложить.
-    Это и есть транзитивный вывод в VSA: не «сравнить числа», а сложить два
-    частичных развязывания — каждое по отдельности даёт шум, вместе они дают
-    вектор B.
-
-``analogy``
-    ``A − B + C = D`` («король − мужчина + женщина = королева»). Единственная
-    задача, где смысл векторов **необходим**, а не просто присутствует: числа
-    тут ни при чём, ответ задаётся направлением в пространстве эмбеддингов.
-    Поэтому её точность — это точность GloVe, и она честно меньше 100%.
-
-Почему в аналогиях из ответов исключаются входные слова
--------------------------------------------------------
-Потому что иначе задача измеряет не аналогию, а тождество: у GloVe
-``cos(king, king − man + woman) = 0.86`` — сам ``A`` почти всегда ближе всех к
-собственной комбинации. Исключение ``A``, ``B``, ``C`` из кандидатов — это
-стандартная практика (Мikolov и др., 3CosAdd), и она применяется одинаково в
-Python и в C++.
+Binding formulas match stage 6; only words and codebook change. Analogy needs
+vector meaning; its ceiling is GloVe's.
 """
 
 from __future__ import annotations
@@ -53,11 +15,7 @@ from .semantic import SemanticSpace, get_semantic_space
 from .word import WordTask
 
 
-# ---------------------------------------------------------------------------
-#  Факты
-# ---------------------------------------------------------------------------
-#: Пища животных: что ест каждое животное. Первое значение — самое типичное
-#: («собака ест мясо»), остальные — правдоподобные варианты.
+#: Animal food. The first entry is the most typical one.
 FOODS: dict[str, tuple[str, ...]] = {
     "dog": ("meat", "bone", "rice"),
     "cat": ("fish", "milk", "meat"),
@@ -101,7 +59,7 @@ FOODS: dict[str, tuple[str, ...]] = {
     "kitten": ("fish", "milk", "meat"),
 }
 
-#: Жилище/среда животного.
+#: Animal habitat.
 HABITAT: dict[str, str] = {
     "dog": "house", "cat": "house", "horse": "stable", "cow": "farm",
     "pig": "farm", "sheep": "farm", "goat": "farm", "chicken": "farm",
@@ -116,7 +74,7 @@ HABITAT: dict[str, str] = {
     "worm": "soil", "puppy": "house", "kitten": "house",
 }
 
-#: Профессия -> место работы.
+#: Profession -> workplace.
 WORKPLACE: dict[str, str] = {
     "doctor": "hospital", "teacher": "school", "chef": "kitchen",
     "farmer": "farm", "pilot": "plane", "driver": "car", "nurse": "hospital",
@@ -127,7 +85,7 @@ WORKPLACE: dict[str, str] = {
     "scientist": "laboratory",
 }
 
-#: Город -> страна.
+#: City -> country.
 CAPITAL: tuple[tuple[str, str], ...] = (
     ("paris", "france"), ("berlin", "germany"), ("madrid", "spain"),
     ("rome", "italy"), ("moscow", "russia"), ("tokyo", "japan"),
@@ -143,7 +101,7 @@ CAPITAL: tuple[tuple[str, str], ...] = (
     ("brasilia", "brazil"),
 )
 
-#: Предмет -> материал.
+#: Object -> material.
 MATERIAL: tuple[tuple[str, str], ...] = (
     ("table", "wood"), ("house", "wood"), ("knife", "steel"), ("coin", "gold"),
     ("window", "glass"), ("shirt", "cloth"), ("dress", "silk"),
@@ -156,11 +114,10 @@ MATERIAL: tuple[tuple[str, str], ...] = (
 
 
 def fact_table() -> tuple[tuple[str, str, str], ...]:
-    """Все факты в фиксированном порядке: ``(субъект, глагол, объект)``.
+    """All facts in fixed order as ``(subject, verb, object)``.
 
-    Порядок — часть постановки задачи: по нему нумеруются строки таблицы, и он
-    обязан совпадать в Python и C++ (C++ получает готовый список индексов, но
-    порядок влияет на привязку приманки).
+    Order numbers the rows and affects distractor assignment, so it must match
+    C++.
     """
     out: list[tuple[str, str, str]] = []
     for animal in FOODS:
@@ -177,15 +134,14 @@ def fact_table() -> tuple[tuple[str, str, str], ...]:
     return tuple(out)
 
 
-#: Порядок животных по размеру — ось для транзитивности. Это **не** то, что
-#: граф должен выучить: граф получает уже упорядоченные пары и делает вывод.
-#: Ось задаёт постановку задачи, как в этапе 5 роль задавала вопрос.
+#: Animals ordered by size: the transitivity axis. It defines the task; the
+#: graph receives ordered pairs and must infer.
 SIZE_ORDER: tuple[str, ...] = (
     "mouse", "rat", "rabbit", "cat", "fox", "dog", "sheep", "pig", "deer",
     "wolf", "cow", "horse", "bear", "lion", "tiger", "elephant", "whale",
 )
 
-#: Аналогии: ``(A, B, C, D)`` такие, что ``A − B + C = D``.
+#: Analogies: ``(A, B, C, D)`` with ``A - B + C = D``.
 ANALOGY_ROYAL: tuple[tuple[str, str, str, str], ...] = (
     ("king", "man", "woman", "queen"),
     ("prince", "boy", "girl", "princess"),
@@ -243,25 +199,19 @@ ANALOGY_CAPITAL: tuple[tuple[str, str, str, str], ...] = (
     ("delhi", "india", "china", "beijing"),
     ("amsterdam", "netherlands", "belgium", "brussels"),
     ("ankara", "turkey", "greece", "athens"),
-    # Было ("brasilia", "brazil", "argentina", "mexico") — это ошибка в данных:
-    # столица Аргентины не «мексика». Правильный ответ, buenos aires, в GloVe
-    # разбит на два слова и одним словом лексикона не выражается, поэтому
-    # заменяем пару на корректную, а не подгоняем ответ.
+    # The earlier tuple ("brasilia", "brazil", "argentina", "mexico") was wrong
+    # data: Mexico is not Argentina's capital, and the right answer ("buenos
+    # aires") is two GloVe tokens, so the pair was replaced, not the answer.
     ("brasilia", "brazil", "portugal", "lisbon"),
 )
 
 
-# ---------------------------------------------------------------------------
-#  Данные задачи
-# ---------------------------------------------------------------------------
 @dataclass
 class SemanticDataset:
-    """Таблица этапа 7 — та же форма, что ``WordDataset``, но своя разметка.
+    """Stage 7 table: ``WordDataset`` shape, different annotations.
 
-    Поля совпадают с ``WordDataset`` там, где их читает обучение (``x``, ``y``,
-    ``seen``, ``n_rows``, ``subset``), поэтому ``train_word`` работает без
-    единой правки. Дополнительно есть ``exclude``: индексы слов, которые нельзя
-    выбирать ответом (входы аналогии).
+    Training reads ``x``, ``y``, ``seen``, ``n_rows``, ``subset`` as in
+    ``WordDataset``; ``exclude`` lists words that cannot be the answer.
     """
 
     task: Any
@@ -313,9 +263,6 @@ class SemanticDataset:
         return self.task.row_text(i)
 
 
-# ---------------------------------------------------------------------------
-#  Вспомогательное
-# ---------------------------------------------------------------------------
 def _word_ids(space: SemanticSpace, words: Iterable[str]) -> list[int]:
     out = []
     missing = []
@@ -330,11 +277,10 @@ def _word_ids(space: SemanticSpace, words: Iterable[str]) -> list[int]:
 
 
 def _distractor(seed: int, n_words: int, bad: Iterable[int]) -> int:
-    """Приманка: настоящее слово, заведомо не ответ и не участник факта.
+    """Distractor: a real word that is neither answer nor fact participant.
 
-    Формула обязана совпадать с C++ побайтово: ``(seed*7 + 13) % n_words`` с
-    пропуском занятых слов. Никаких случайных чисел — иначе таблицу нельзя
-    пересобрать и сверить контрольные суммы.
+    Matches C++ bit for bit: ``(seed*7 + 13) % n_words``, skipping occupied
+    words. No RNG, or the table cannot be rebuilt and checksummed.
     """
     bad_set = set(int(b) for b in bad)
     d = (int(seed) * 7 + 13) % n_words
@@ -343,22 +289,16 @@ def _distractor(seed: int, n_words: int, bad: Iterable[int]) -> int:
     return d
 
 
-# ---------------------------------------------------------------------------
-#  Задача: факты в одном предложении
-# ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class FactTask(WordTask):
-    """Один факт в строке: ``F = S⊙r_s + V⊙r_v + O⊙r_o``.
+    """One fact per row: ``F = S.r_s + V.r_v + O.r_o``.
 
-    Три вопроса на факт: кто (subject), что делает (verb), что (object).
-    Ровно та же формула связывания, что на этапе 6, — меняются только слова и
-    кодбук. Поэтому и граф должен получиться тем же: ``BIND(F, r_роль)``.
+    Three questions per fact (who / does what / what), all via ``BIND(F, r)``.
     """
 
     facts: tuple[tuple[int, int, int], ...] = ()
     vocab_size: int = 2000
 
-    # ------------------------------------------------------------------
     @property
     def n_words(self) -> int:
         return self.vocab_size
@@ -376,7 +316,7 @@ class FactTask(WordTask):
         n = len(self.facts)
         if self.n_clauses == 1:
             return 3 * n
-        # Две клаузы: пары (t, t + n/2), по 6 вопросов на пару.
+        # Two clauses: pairs (t, t + n/2), 6 questions per pair.
         return 6 * n
 
     @property
@@ -384,12 +324,10 @@ class FactTask(WordTask):
         return 1 if self.n_clauses == 1 else 2
 
     def _pair(self, t: int) -> tuple[int, int, int]:
-        """Вторая клауза пары: факт, отстоящий на половину списка.
+        """Partner clause: the fact half a list away.
 
-        Середина списка выбрана не случайно: при таком сдвиге в пару почти
-        всегда попадают факты из разных семейств (пища животного против
-        столицы), то есть вторая клауза — настоящий отвлекающий факт, а не
-        пересказ первого.
+        The offset makes pairs mix fact families (animal food vs. capitals), so
+        the second clause is a real distractor.
         """
         j = (int(t) + len(self.facts) // 2) % len(self.facts)
         if j == int(t):
@@ -474,7 +412,7 @@ class FactTask(WordTask):
         )
 
     def row_text(self, i: int) -> str:
-        """Факт, который задаёт строка ``i`` (для печати примеров)."""
+        """The fact row ``i`` refers to (for printing examples)."""
         if self.n_clauses == 1:
             t, r = divmod(int(i), 3)
             tr = self.facts[t]
@@ -486,7 +424,7 @@ class FactTask(WordTask):
         return " ".join(lex.word(int(x)) for x in tr)
 
     def describe_row(self, i: int) -> str:
-        """Человекочитаемая строка: факт, вопрос, ответ."""
+        """Human-readable row: fact, question, answer."""
         role = int(i) % 3
         lex = self.lexicon
         ask = ("кто", "что делает", "что")[role]
@@ -496,7 +434,7 @@ class FactTask(WordTask):
         )
 
     def answer_of(self, i: int) -> int:
-        """Индекс ответа в строке ``i`` — без построения всей таблицы."""
+        """Answer index for row ``i`` without building the whole table."""
         if self.n_clauses == 1:
             t, r = divmod(int(i), 3)
             return self.facts[t][r]
@@ -508,7 +446,7 @@ class FactTask(WordTask):
 
 @dataclass(frozen=True)
 class FactTask1(FactTask):
-    """Один факт в строке."""
+    """One fact per row."""
 
     name: str = "facts1"
     channels: tuple[str, ...] = ("fact", "query", "neutral", "distractor")
@@ -519,7 +457,7 @@ class FactTask1(FactTask):
 
 @dataclass(frozen=True)
 class FactTask2(FactTask):
-    """Два факта в суперпозиции."""
+    """Two facts in superposition."""
 
     name: str = "facts2"
     channels: tuple[str, ...] = (
@@ -528,27 +466,13 @@ class FactTask2(FactTask):
     n_clauses: int = 2
 
 
-# ---------------------------------------------------------------------------
-#  Задача: транзитивность
-# ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class ChainTask(WordTask):
-    """Цепочка сравнений: «A больше B, B больше C» → кто средний.
+    """Comparison chain: "A > B, B > C" -> who is the middle one.
 
-    Строка:
-
-        ``fact = (A⊙gt + B⊙lt)⊙f1 + (B⊙gt + C⊙lt)⊙f2``
-
-    Каналы: ``fact``, ``f1``, ``f2``, ``gt``, ``lt``, ``neutral``, ``distractor``.
-    Ответ — ``B``.
-
-    Что здесь НЕ проверяется: строгая транзитивность. ``B`` — само по себе
-    слагаемое ``clause_a``, связанное с ``lt``, поэтому двух узлов хватает,
-    чтобы его вынуть: это одно-клаузный поиск по пяти каналам, а не вывод
-    ``A > C`` из двух посылок. Строгий вывод потребовал бы связать одно и то же
-    слово в двух посылках (переменную), а фиксированная схема этого не умеет.
-    Задача проверяет другое, и это честно записано в docs/semantic_space.md §5.3:
-    две связки в одной строке разводятся, и разводят их два узла.
+    Channels ``fact``, ``f1``, ``f2``, ``gt``, ``lt``, ``neutral``,
+    ``distractor``; answer ``B``. Not strict transitivity: ``B`` sits in
+    ``clause_a`` bound to ``lt``, so one clause already holds the answer.
     """
 
     chains: tuple[tuple[int, int, int], ...] = ()
@@ -619,17 +543,12 @@ class ChainTask(WordTask):
         return f"{self.row_text(i):44s} -> {self.lexicon.word(int(self.chains[i][1]))}"
 
 
-# ---------------------------------------------------------------------------
-#  Задача: аналогии
-# ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class AnalogyTask(WordTask):
-    """``A − B + C = D``: единственная задача, где смысл обязателен.
+    """``A - B + C = D``: the only task where meaning is mandatory.
 
-    Каналы: ``a``, ``b``, ``c``, ``distractor``. Ответ ищется по всему
-    лексикону, но входные слова из кандидатов исключены (иначе ответом всегда
-    был бы ``A``). Формула ``D = A − B + C`` — аффинная комбинация векторов;
-    граф должен её найти из примеров, а не получить готовой.
+    Channels ``a``, ``b``, ``c``, ``distractor``. Inputs are excluded from the
+    candidates, otherwise ``A`` wins (``cos(king, king - man + woman) = 0.86``).
     """
 
     tuples: tuple[tuple[int, int, int, int], ...] = ()
@@ -688,10 +607,7 @@ class AnalogyTask(WordTask):
         return f"{a} - {b} + {c} = {d}"
 
 
-# ---------------------------------------------------------------------------
-#  Сборка задач
-# ---------------------------------------------------------------------------
-#: Имена задач этапа 7.
+#: Stage 7 task names.
 TASKS: tuple[str, ...] = ("facts1", "facts2", "chain", "analogy")
 
 
@@ -700,7 +616,7 @@ def get_semantic_task(
     kind: str = "glove100-dense",
     width: int = 512,
 ) -> WordTask:
-    """Собрать задачу по имени: факты/транзитивность/аналогии."""
+    """Build a task by name: facts / transitivity / analogies."""
     space = get_semantic_space(kind, width)
     if name == "facts1" or name == "facts2":
         raw = fact_table()
@@ -728,10 +644,10 @@ def get_semantic_task(
 def task_from_dataset(
     ds: dict[str, Any], kind: str, width: int, channels: tuple[str, ...]
 ) -> WordTask:
-    """Восстановить задачу из JSON-описания таблицы (для ``verify_dataset``).
+    """Rebuild a task from a table JSON (used by ``verify_dataset``).
 
-    C++ не пользуется этой функцией — он строит строки сам по формулам. Она
-    нужна Python-проверке: загрузить граф и пересчитать таблицу с нуля.
+    C++ regenerates rows from formulas; this lets the Python check recompute a
+    table from scratch.
     """
     space = get_semantic_space(kind, width)
     name = str(ds.get("task", ""))
