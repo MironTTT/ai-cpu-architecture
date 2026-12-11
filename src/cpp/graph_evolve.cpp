@@ -1468,6 +1468,11 @@ struct LoadedGraph {
 
     // --- autoregressive generation (stage 9) ------------------------------
     bool                  isGenerate = false;
+    // --- deep state-space generation (stage 10) ---------------------------
+    // 0: order-2 transition graph. L > 0: L recurrent layers; the step takes
+    // 1 + L channels (word, then one state per layer) and returns 1 + L outputs
+    // (next-word vector, then the new states).
+    int                   stateLayers = 0;
     ParamStore            params;
 };
 
@@ -1786,18 +1791,30 @@ static bool loadDiffGraph(const std::filesystem::path& path, LoadedGraph& out, s
         const JsonValue* scale = root.find("scale");
         if (scale && scale->type == JsonValue::Type::Number) ws.logitScale = scale->number;
 
-        ws.order = out.nInputs;
+        const JsonValue* layers = root.find("state_layers");
+        if (layers && layers->type == JsonValue::Type::Number) {
+            out.stateLayers = static_cast<int>(layers->number);
+        }
         const JsonValue* order = root.find("order");
-        if (order && order->type == JsonValue::Type::Number) {
-            ws.order = static_cast<int>(order->number);
+        const int declared = (order && order->type == JsonValue::Type::Number)
+                                 ? static_cast<int>(order->number)
+                                 : out.nInputs;
+        if (out.stateLayers > 0) {
+            // The state is an input and an output of every step.
+            if (out.nInputs != out.stateLayers + 1 || out.nOutputs != out.stateLayers + 1) {
+                err = "state_layers не совпало с n_inputs/n_outputs"; return false;
+            }
+            if (declared != 1) { err = "у state-графа order должен быть 1"; return false; }
+            ws.order = 1;
+        } else {
+            ws.order = declared;
+            if (ws.order != out.nInputs) { err = "order не совпал с n_inputs"; return false; }
+            if (out.nOutputs != 1) { err = "у generate-графа должен быть один выход"; return false; }
         }
-        if (ws.order != out.nInputs) {
-            err = "order не совпал с n_inputs"; return false;
+        const int maxInputs = out.stateLayers > 0 ? 16 : 8;
+        if (out.nInputs < 1 || out.nInputs > maxInputs) {
+            err = "слишком много входов у generate-графа"; return false;
         }
-        if (out.nInputs < 1 || out.nInputs > 8) {
-            err = "у generate-графа должен быть 1..8 входов"; return false;
-        }
-        if (out.nOutputs != 1) { err = "у generate-графа должен быть один выход"; return false; }
     }
 
     const JsonValue* nodes = root.find("nodes");
@@ -2972,6 +2989,7 @@ struct Options {
     int         topK            = 5;
     double      temperature     = 0.8;
     double      repeatPenalty   = 1.12;
+    bool        ignoreEos       = false;
     std::string generateOut;
     bool        demo            = false;
 };
@@ -3001,16 +3019,21 @@ static void printHelp() {
         "  --query FILE    Text-to-Concept: файл с готовыми векторами (JSON).\n"
         "                  Исполняет необязательный граф и ищет ближайшее слово\n"
         "                  по кодбуку этапа 7. Формат — docs/text_to_concept.md.\n"
-        "  --generate FILE автогенерация текста по графу Graph-GPT:\n"
-        "                  APPLY(M) на векторы контекста -> tanh -> ближайшее слово.\n"
+        "  --generate FILE автогенерация текста по графу Graph-GPT.\n"
+        "                  Граф с полем state_layers — глубокая рекуррентная сеть:\n"
+        "                  на каждом слове обновляется состояние 512 × L слоёв,\n"
+        "                  и следующее слово зависит от всей истории.\n"
+        "                  Без state_layers — прежняя модель порядка 2.\n"
         "  --prompt TEXT   начальные слова для генерации (по умолчанию \"once upon a time\")\n"
         "  --tokens N      сколько слов сгенерировать (по умолчанию 20)\n"
         "  --temperature T температура сэмплирования: 0 — argmax, 1 — исходная (0.8)\n"
         "  --top-k N       выбирать из N лучших слов (по умолчанию 5)\n"
         "  --sentences N   остановиться после N предложений (0 — только по tokens)\n"
         "  --repeat-penalty P  штраф за повтор слова в последних 8 токенах (1.12)\n"
+        "  --ignore-eos    не давать модели закончить рассказ: <eos> исключается\n"
+        "                  из кандидатов (нужно для длинного демо)\n"
         "  --out FILE      записать текст и статистику в JSON\n"
-        "  --demo          длинная демонстрация: 140 токенов, 8 предложений\n"
+        "  --demo          длинная демонстрация: 600 токенов, 12 предложений\n"
         "  --help          эта справка\n");
 }
 
@@ -3094,6 +3117,8 @@ static bool parseArgs(int argc, char** argv, Options& opt) {
             if (i + 1 >= argc) return false;
             opt.repeatPenalty = std::atof(argv[++i]);
             if (opt.repeatPenalty < 1.0) opt.repeatPenalty = 1.0;
+        } else if (arg == "--ignore-eos") {
+            opt.ignoreEos = true;
         } else if (arg == "--out") {
             if (i + 1 >= argc) return false;
             opt.generateOut = argv[++i];
@@ -4445,14 +4470,15 @@ static int runGenerateMode(const Options& opt) {
 
     const size_t W = static_cast<size_t>(ws.width);
     const int order = ws.order;
-    const size_t nCh = static_cast<size_t>(order);
+    const int stateLayers = lg.stateLayers;
+    const size_t nCh = static_cast<size_t>(stateLayers > 0 ? stateLayers + 1 : order);
     std::vector<float> channels(nCh * W, 0.0f);
     std::vector<float> values(lg.graph.nodes.size() * W, 0.0f);
+    // The state is what survives between executions: it carries the whole history,
+    // so the next word depends on every previous one, not on a 2-word window.
+    std::vector<float> state(static_cast<size_t>(stateLayers) * W, 0.0f);
     std::vector<int> ctx(static_cast<size_t>(order), BOS_ID);
-    for (const int id : seed) {
-        ctx.erase(ctx.begin());
-        ctx.push_back(id);
-    }
+    if (seed.empty()) seed.push_back(BOS_ID);
 
     const int topK = std::max(1, std::min(opt.topK, ws.nWords));
     const double temp = std::max(opt.temperature, 1e-3);
@@ -4460,7 +4486,7 @@ static int runGenerateMode(const Options& opt) {
     std::vector<int> generated;
     std::vector<int> recent;
     int sentenceCount = 0;
-    double graphUs = 0.0, searchUs = 0.0;
+    double graphUs = 0.0, searchUs = 0.0, promptUs = 0.0;
     int steps = 0;
 
     auto now = [] { return std::chrono::steady_clock::now(); };
@@ -4468,19 +4494,44 @@ static int runGenerateMode(const Options& opt) {
         return std::chrono::duration<double>(now() - t0).count() * 1e6;
     };
 
-    for (int step = 0; step < opt.genTokens; ++step) {
+    // One execution per token: feed `wordId`, advance the state (or the window),
+    // and return the readout vector that scores the NEXT token.
+    auto consume = [&](int wordId) -> const float* {
+        if (stateLayers > 0) {
+            std::memcpy(channels.data(), lex.at(1 + wordId), W * sizeof(float));
+            for (int l = 0; l < stateLayers; ++l) {
+                std::memcpy(channels.data() + static_cast<size_t>(l + 1) * W,
+                            state.data() + static_cast<size_t>(l) * W, W * sizeof(float));
+            }
+            executeConceptInto(lg.graph, W, channels.data(), values.data(), &lg.params);
+            for (int l = 0; l < stateLayers; ++l) {
+                std::memcpy(state.data() + static_cast<size_t>(l) * W,
+                            values.data() + static_cast<size_t>(lg.graph.outputs[
+                                static_cast<size_t>(l + 1)]) * W,
+                            W * sizeof(float));
+            }
+            return values.data() + static_cast<size_t>(lg.graph.outputs[0]) * W;
+        }
+
+        ctx.erase(ctx.begin());
+        ctx.push_back(wordId);
         for (int k = 0; k < order; ++k) {
             const int id = ctx[static_cast<size_t>(order - 1 - k)];
             std::memcpy(channels.data() + static_cast<size_t>(k) * W, lex.at(1 + id),
                         W * sizeof(float));
         }
-
-        const auto tg = now();
         executeConceptInto(lg.graph, W, channels.data(), values.data(), &lg.params);
-        graphUs += elapsedUs(tg);
+        return values.data() + static_cast<size_t>(lg.graph.outputs[0]) * W;
+    };
 
-        const float* outVec = values.data() +
-            static_cast<size_t>(lg.graph.outputs[0]) * W;
+    // Prompt warmup: the deep model turns the prompt into state (one execution
+    // per prompt word); the 2-word model just fills its window.
+    const auto tw = now();
+    const float* outVec = nullptr;
+    for (const int id : seed) outVec = consume(id);
+    promptUs = elapsedUs(tw);
+
+    for (int step = 0; step < opt.genTokens; ++step) {
         const auto ts = now();
         float norm = 0.0f;
         for (size_t j = 0; j < W; ++j) norm += outVec[j] * outVec[j];
@@ -4490,6 +4541,7 @@ static int runGenerateMode(const Options& opt) {
         hits.reserve(static_cast<size_t>(ws.nWords));
         for (int i = 0; i < ws.nWords; ++i) {
             if (i == PAD_ID || i == BOS_ID || i == UNK_ID) continue;
+            if (opt.ignoreEos && i == EOS_ID) continue;
             const float* w = lex.word(i);
             float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f, d3 = 0.0f;
             size_t j = 0;
@@ -4528,14 +4580,16 @@ static int runGenerateMode(const Options& opt) {
         std::discrete_distribution<size_t> dist(probs.begin(), probs.end());
         const int token = hits[dist(rng)].id;
         searchUs += elapsedUs(ts);
-        ++steps;
 
         if (token == EOS_ID) break;
         generated.push_back(token);
         recent.push_back(token);
         if (recent.size() > 8) recent.erase(recent.begin());
-        ctx.erase(ctx.begin());
-        ctx.push_back(token);
+
+        const auto tg = now();
+        outVec = consume(token);
+        graphUs += elapsedUs(tg);
+        ++steps;
 
         if (static_cast<size_t>(token) < ws.words.size()) {
             const std::string& w = ws.words[static_cast<size_t>(token)];
@@ -4561,8 +4615,13 @@ static int runGenerateMode(const Options& opt) {
     std::printf("    граф:        %s\n", graphPath.string().c_str());
     std::printf("    узлов:       %zu, матриц: %zu × %d×%d\n",
                 lg.graph.nodeCount(), lg.params.matrices.size(), ws.width, ws.width);
-    std::printf("    словарь:     %d слов, ширина %d, порядок %d\n",
-                ws.nWords, ws.width, order);
+    if (stateLayers > 0) {
+        std::printf("    модель:      состояние %d × %d слоёв, порядок 1 (вся история)\n",
+                    ws.width, stateLayers);
+    } else {
+        std::printf("    модель:      порядок %d (два предыдущих слова)\n", order);
+    }
+    std::printf("    словарь:     %d слов, ширина %d\n", ws.nWords, ws.width);
     std::printf("    prompt:      %s\n", opt.prompt.c_str());
     std::printf("    sampling:    T=%.2f, top-k=%d, repeat=%.2f, seed=%llu\n\n",
                 temp, topK, opt.repeatPenalty,
@@ -4572,6 +4631,8 @@ static int runGenerateMode(const Options& opt) {
     std::printf("  %s\n\n", text.c_str());
     std::printf("  токенов: %d, предложений: %d\n", static_cast<int>(generated.size()),
                 sentenceCount);
+    std::printf("  прогрев prompt: %d слов, %.0f µs\n",
+                static_cast<int>(seed.size()), promptUs);
     if (steps > 0) {
         std::printf("  время: граф %.2f µs/токен, поиск %.2f µs/токен, "
                     "всего %.2f µs/токен\n",
@@ -4603,6 +4664,7 @@ static int runGenerateMode(const Options& opt) {
         }
         j += "  \"width\": " + std::to_string(ws.width) + ",\n";
         j += "  \"order\": " + std::to_string(order) + ",\n";
+        j += "  \"state_layers\": " + std::to_string(stateLayers) + ",\n";
         j += "  \"n_words\": " + std::to_string(ws.nWords) + "\n";
         j += "}\n";
         std::ofstream f(opt.generateOut, std::ios::binary);
@@ -4630,11 +4692,11 @@ int main(int argc, char** argv) {
 
     // Graph-GPT: demo uses the exported graph and a story-length budget.
     if (opt.demo && opt.generatePath.empty()) {
-        opt.generatePath = "results/graphs/graphgpt.json";
+        opt.generatePath = "results/graphs/graphgpt-deep.json";
     }
     if (opt.demo) {
-        opt.genTokens = 140;
-        if (opt.sentences == 0) opt.sentences = 8;
+        opt.genTokens = 600;
+        if (opt.sentences == 0) opt.sentences = 12;
         if (opt.temperature == 0.8) opt.temperature = 0.9;
         if (opt.topK == 5) opt.topK = 8;
         if (opt.repeatPenalty == 1.12) opt.repeatPenalty = 1.15;

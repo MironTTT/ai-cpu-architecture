@@ -1,0 +1,36 @@
+{
+  "arch": "trans",
+  "graph": "..\\..\\results\\graphs\\graphgpt.json",
+  "checkpoint": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphgpt\\model.pt",
+  "model": "order 2",
+  "val_stories": 109,
+  "val_top1": 0.29438,
+  "val_ppl": 37.156,
+  "gender": {
+    "positions": 1583,
+    "pair_accuracy": 0.59065,
+    "emitted_pronoun": 0.42262,
+    "emitted_right": 0.25774,
+    "after_name_positions": 598,
+    "after_name_pair": 0.61371
+  },
+  "demo": {
+    "pronouns": 90,
+    "agree": 52,
+    "agree_rate": 0.5777777777777777,
+    "flips": [
+      "she -> he",
+      "he -> her",
+      "lily -> he",
+      "boy -> she",
+      "daddy -> she",
+      "her -> he",
+      "she -> his",
+      "his -> she",
+      "she -> he",
+      "he -> she",
+      "his -> she",
+      "she -> he"
+    ]
+  }
+}

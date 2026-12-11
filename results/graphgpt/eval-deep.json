@@ -1,0 +1,17 @@
+{
+  "arch": "deep",
+  "graph": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphs\\graphgpt-deep.json",
+  "checkpoint": "E:\\PythonProjects\\ai-cpu-architecture\\results\\graphgpt\\deep\\model.pt",
+  "model": "6 layers x 512",
+  "val_stories": 109,
+  "val_top1": 0.27406,
+  "val_ppl": 50.425,
+  "gender": {
+    "positions": 1583,
+    "pair_accuracy": 0.84334,
+    "emitted_pronoun": 0.54011,
+    "emitted_right": 0.46747,
+    "after_name_positions": 598,
+    "after_name_pair": 0.78763
+  }
+}

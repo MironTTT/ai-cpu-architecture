@@ -1,0 +1,91 @@
+{
+  "model": "graphgpt-state",
+  "corpus": "data/graphgpt/corpus.txt",
+  "stories": 2189,
+  "width": 512,
+  "layers": 6,
+  "decay": 0.98,
+  "n_words": 3693,
+  "params": 3731969,
+  "best": {
+    "epoch": 9,
+    "train_loss": 3.21323,
+    "val_top1": 0.27406,
+    "val_ppl": 50.425,
+    "seconds": 309.7,
+    "unigram_top1": 0.01762
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 5.85479,
+      "val_top1": 0.10348,
+      "val_ppl": 271.489,
+      "seconds": 341.4
+    },
+    {
+      "epoch": 2,
+      "train_loss": 5.43705,
+      "val_top1": 0.13896,
+      "val_ppl": 169.578,
+      "seconds": 362.5
+    },
+    {
+      "epoch": 3,
+      "train_loss": 4.75056,
+      "val_top1": 0.20097,
+      "val_ppl": 92.63,
+      "seconds": 299.0
+    },
+    {
+      "epoch": 4,
+      "train_loss": 4.18637,
+      "val_top1": 0.22661,
+      "val_ppl": 68.773,
+      "seconds": 293.3
+    },
+    {
+      "epoch": 5,
+      "train_loss": 3.8656,
+      "val_top1": 0.25194,
+      "val_ppl": 56.924,
+      "seconds": 293.3
+    },
+    {
+      "epoch": 6,
+      "train_loss": 3.65113,
+      "val_top1": 0.25481,
+      "val_ppl": 54.235,
+      "seconds": 318.6
+    },
+    {
+      "epoch": 7,
+      "train_loss": 3.46368,
+      "val_top1": 0.26541,
+      "val_ppl": 51.717,
+      "seconds": 315.0
+    },
+    {
+      "epoch": 8,
+      "train_loss": 3.3074,
+      "val_top1": 0.26978,
+      "val_ppl": 50.468,
+      "seconds": 339.5
+    },
+    {
+      "epoch": 9,
+      "train_loss": 3.21323,
+      "val_top1": 0.27406,
+      "val_ppl": 50.425,
+      "seconds": 309.7,
+      "unigram_top1": 0.01762
+    },
+    {
+      "epoch": 10,
+      "train_loss": 3.15593,
+      "val_top1": 0.27187,
+      "val_ppl": 50.098,
+      "seconds": 344.8
+    }
+  ]
+}

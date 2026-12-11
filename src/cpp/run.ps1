@@ -267,7 +267,8 @@ if ($Graphs) {
 
 if ($Generate) {
     if ($null -eq $Rest) { $Rest = @() }
-    $Rest = @('--generate', (Join-Path $results 'graphs\graphgpt.json')) + $Rest
+    # Stage 10: the deep state-space graph (512-wide state, 6 layers).
+    $Rest = @('--generate', (Join-Path $results 'graphs\graphgpt-deep.json')) + $Rest
 }
 
 $output = & $exe @Rest 2>&1

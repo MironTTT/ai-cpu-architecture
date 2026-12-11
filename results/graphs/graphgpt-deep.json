@@ -1,0 +1,352 @@
+{
+  "format": "diffgraph",
+  "version": 1,
+  "mode": "generate",
+  "task": "graphgpt",
+  "arch": "state",
+  "width": 512,
+  "n_inputs": 7,
+  "n_outputs": 7,
+  "execution": "float",
+  "channels": [
+    "word",
+    "state1",
+    "state2",
+    "state3",
+    "state4",
+    "state5",
+    "state6"
+  ],
+  "nodes": [
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "INPUT"
+    },
+    {
+      "op": "MAT",
+      "in": [
+        1,
+        0
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        0,
+        1
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        7,
+        8
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        9,
+        0
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        10
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        0,
+        11
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        2,
+        2
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        12,
+        3
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        13,
+        14
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        15,
+        1
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        16
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        12,
+        17
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        3,
+        4
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        18,
+        5
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        19,
+        20
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        21,
+        2
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        22
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        18,
+        23
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        4,
+        6
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        24,
+        7
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        25,
+        26
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        27,
+        3
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        28
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        24,
+        29
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        5,
+        8
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        30,
+        9
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        31,
+        32
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        33,
+        4
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        34
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        30,
+        35
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        6,
+        10
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        36,
+        11
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        37,
+        38
+      ]
+    },
+    {
+      "op": "BIAS",
+      "in": [
+        39,
+        5
+      ]
+    },
+    {
+      "op": "TANH",
+      "in": [
+        40
+      ]
+    },
+    {
+      "op": "PLUS",
+      "in": [
+        36,
+        41
+      ]
+    },
+    {
+      "op": "MAT",
+      "in": [
+        42,
+        12
+      ]
+    }
+  ],
+  "outputs": [
+    43,
+    10,
+    16,
+    22,
+    28,
+    34,
+    40
+  ],
+  "matrices": [
+    "results/graphgpt/deep/a-1-w512.f32",
+    "results/graphgpt/deep/b-1-w512.f32",
+    "results/graphgpt/deep/a-2-w512.f32",
+    "results/graphgpt/deep/b-2-w512.f32",
+    "results/graphgpt/deep/a-3-w512.f32",
+    "results/graphgpt/deep/b-3-w512.f32",
+    "results/graphgpt/deep/a-4-w512.f32",
+    "results/graphgpt/deep/b-4-w512.f32",
+    "results/graphgpt/deep/a-5-w512.f32",
+    "results/graphgpt/deep/b-5-w512.f32",
+    "results/graphgpt/deep/a-6-w512.f32",
+    "results/graphgpt/deep/b-6-w512.f32",
+    "results/graphgpt/deep/output-w512.f32"
+  ],
+  "biases": [
+    "results/graphgpt/deep/bias-1-w512.f32",
+    "results/graphgpt/deep/bias-2-w512.f32",
+    "results/graphgpt/deep/bias-3-w512.f32",
+    "results/graphgpt/deep/bias-4-w512.f32",
+    "results/graphgpt/deep/bias-5-w512.f32",
+    "results/graphgpt/deep/bias-6-w512.f32"
+  ],
+  "scale": 24.072529,
+  "state_layers": 6,
+  "order": 1,
+  "dataset": {
+    "task": "graphgpt",
+    "n_words": 3693,
+    "n_clauses": 1,
+    "vectors": "results/graphgpt/deep/codebook-w512.f32",
+    "n_roles": 0,
+    "corpus": "data/graphgpt/corpus.txt",
+    "n_matrices": 13,
+    "width": 512
+  },
+  "meta": {
+    "trained": "py",
+    "arch": "state",
+    "layers": 6,
+    "decay": 0.977711,
+    "params": 3731969,
+    "val_top1": 0.27406,
+    "val_ppl": 50.425,
+    "unigram_top1": 0.01762,
+    "epochs": 10
+  }
+}
