@@ -1,128 +1,86 @@
-# Text-to-Concept: текст на входе, слово на выходе
+# Text-to-Concept: Text In, Word Out
 
-**Цель:** подключить локальную языковую модель к графовому ядру этапа 7 так,
-чтобы пользователь писал обычный текст, а ответ доставал C++ — по косинусу в
-том же кодбуке из 2000 слов.
+This stage connects a local language model to the stage-7 graph core. The user writes ordinary text, and C++ returns the answer by cosine in the same 2000-word codebook.
 
-Это восьмой этап. Он не меняет ни кодбук, ни графы, ни исполнитель: меняется
-только вход. Раньше слово искали в GloVe по строке, теперь его можно получить
-из текста через `all-MiniLM-L6-v2`, которая уже лежит в `models/minilm/`.
+This is stage 8. It changes neither the codebook, nor the graphs, nor the executor: only the input changes. Stage 7 looked a word up in GloVe by string; here the word is produced from text by `all-MiniLM-L6-v2`, which is already present in `models/minilm/`.
 
-## Пайплайн
+## Pipeline
 
 ```text
 "king - man + woman"
-        │
-        ├─ WordPiece-токенизация (vocab.txt)
-        ├─ MiniLM: 6 слоёв, 12 голов, hidden 384   [models/minilm/model.safetensors]
-        ├─ mean pooling + L2-нормировка            → 384 числа
-        │
-        ├─ линейный слой 384 → 100                 [results/translate/minilm_to_glove100.npz]
-        │     (ridge-регрессия на 2000 словах кодбука, без сдвига)
-        │
-        ├─ центрирование → JL ±1/√512 → L2 → √512  [как в semantic.SemanticSpace]
-        │                                          → 512 чисел в кодбуке этапа 7
-        │
-        ├─ C++: analogy.json = PLUS(MINUS(c, b), a)
-        │      graph_evolve.exe --query request.json
-        │
-        └─ косинус по 2000 × 512 → queen, cos = 0.638
+        |
+        +-- WordPiece tokenization (vocab.txt)
+        +-- MiniLM: 6 layers, 12 heads, hidden 384   [models/minilm/model.safetensors]
+        +-- mean pooling + L2 normalization           -> 384 numbers
+        |
+        +-- linear layer 384 -> 100                   [results/translate/minilm_to_glove100.npz]
+        |     (ridge regression on 2000 codebook words, no bias)
+        |
+        +-- centering -> JL ±1/√512 -> L2 -> √512     [same as semantic.SemanticSpace]
+        |                                             -> 512 numbers in the stage-7 codebook
+        |
+        +-- C++: analogy.json = PLUS(MINUS(c, b), a)
+        |      graph_evolve.exe --query request.json
+        |
+        +-- cosine over 2000 × 512 -> queen, cos = 0.638
 ```
 
-Ключевое разделение: **Python делает только то, чего нет в C++** — нейросеть и
-линейный слой. **C++ делает то, что умеет только он** — исполняет обученный граф
-на векторах и ищет ближайшее слово. Весов MiniLM в ядре нет; ядро по-прежнему
-работает с разреженным графом и кодбуком.
+Python does only what C++ does not have: the network and the linear layer. C++ does what only it can: it executes the trained graph on the vectors and finds the nearest word. MiniLM weights are not part of the core; the core still works with the sparse graph and the codebook.
 
-## Локальная модель: честно о зависимости
+## Local model: dependency status
 
-В задании предлагалось `sentence_transformers.SentenceTransformer("models/minilm")`.
-В этом окружении пакета `sentence_transformers` нет (как и `transformers`,
-`tokenizers`, `safetensors`), а скачивать что-либо запрещено. Поэтому
-`diffgraph/minilm.py` содержит минимальную локальную реализацию:
+The stage-7 task specification suggested `sentence_transformers.SentenceTransformer("models/minilm")`. This environment does not have `sentence_transformers`, `transformers`, `tokenizers` or `safetensors`, and downloading anything is not allowed. **diffgraph/minilm.py** therefore contains a minimal local implementation:
 
-* чтение `model.safetensors` без библиотеки `safetensors` (заголовок + `float32`
-  тензоры, 105 тензоров, 90.8 МБ);
-* WordPiece-токенизатор по `vocab.txt` и `tokenizer.json` (truncation 128);
-* прямой проход BERT: 6 слоёв, 12 голов, GELU, LayerNorm, эмбеддинги
-  `[CLS] … [SEP]`;
-* mean pooling по всем токенам, включая `[CLS]`/`[SEP]`, затем L2-нормировка —
-  ровно то, что делают модули `1_Pooling`/`2_Normalize` из `modules.json`
-  (самих папок в `models/minilm/` нет).
+- reads **model.safetensors** without the `safetensors` library: header plus `float32` tensors, 105 tensors, 90.8 MB;
+- WordPiece tokenizer driven by **vocab.txt** and **tokenizer.json** (truncation 128);
+- BERT forward pass: 6 layers, 12 heads, GELU, LayerNorm, `[CLS] … [SEP]` embeddings;
+- mean pooling over all tokens, including `[CLS]` and `[SEP]`, then L2 normalization. This matches the `1_Pooling` and `2_Normalize` modules listed in **modules.json**; the module folders themselves are not present in `models/minilm/`.
 
-`MiniLMEncoder` сначала пробует `SentenceTransformer("models/minilm")`, и только
-если пакета нет — переходит на `local-bert`. Это сделано для совместимости: на
-машине с установленным `sentence_transformers` будет использован официальный
-путь. В этом окружении используется `local-bert`, и все числа ниже получены на
-нём.
+`MiniLMEncoder` first tries `SentenceTransformer("models/minilm")` and switches to `local-bert` only when the package is missing. On a machine with `sentence_transformers` installed the official path is used. This environment runs `local-bert`, and all numbers below come from it.
 
-Проверка: `king` ↔ `queen` — косинус **0.6807**, 400 кодирований занимают
-**0.17 с** (≈ 0.4 мс на слово). Модель загружается за **0.13 с**.
+Check: `king` ↔ `queen` gives cosine 0.6807; 400 encodings take 0.17 s (about 0.4 ms per word); the model loads in 0.13 s.
 
-## Линейный слой 384 → 100
+## Linear layer 384 -> 100
 
-Оба пространства уже семантические, поэтому нужно только согласовать системы
-координат. Линейного отображения достаточно, чтобы сохранить направления
-аналогий, и его можно измерить, а не утверждать.
+Both spaces are already semantic, so the layer only has to align coordinate systems. A linear map is enough to preserve analogy directions, and its quality can be measured.
 
-* **Вход:** 2000 MiniLM-векторов слов кодбука.
-* **Цель:** те же слова в GloVe-100, центрированные по среднему словаря.
-* **Обучение:** закрытая форма ridge-регрессии,
-  `W = (XᵀX + λI)⁻¹ XᵀY`, `λ = 0.01`.
-* **Сдвига нет.** Иначе для `A − B + C` суммарный сдвиг равнялся бы `b`, и
-  арифметика перестала бы совпадать с арифметикой кодбука. Без сдвига
-  `proj(A) − proj(B) + proj(C) = proj(A − B + C)` выполняется точно.
+- Input: 2000 MiniLM word vectors of the codebook vocabulary.
+- Target: the same words in GloVe-100, centered by the vocabulary mean.
+- Training: closed-form ridge regression, `W = (XᵀX + λI)⁻¹ XᵀY`, `λ = 0.01`.
+- No bias. With a bias, the total offset for `A − B + C` would be `b`, and the arithmetic would stop matching the codebook. Without a bias, `proj(A) − proj(B) + proj(C) = proj(A − B + C)` holds exactly.
 
-Качество:
+Quality:
 
-| Метрика | Значение |
-|---|---|
-| Средний косинус восстановления GloVe | **0.781** |
-| Аналогии этапа 7 через новый вход | **41/54 = 75.93%** |
-| Аналогии этапа 7 на «родном» GloVe | 49/54 = 90.74% |
+- Mean GloVe reconstruction cosine: 0.781.
+- Stage-7 analogies through the new input: 41/54 = 75.93%.
+- Stage-7 analogies on native GloVe: 49/54 = 90.74%.
 
-Разница — цена перевода между двумя пространствами. Ошибки семантически
-осмысленны: `son − man + woman → mother` (вместо `daughter`),
-`brother − man + woman → mother` (вместо `sister`),
-`paris − france + italy → athens` (вместо `rome`). Модель уверенно держит ось
-«мужское → женское», но теряет отношение «поколение» и часть географии. Это
-свойство линейного слоя, а не графа: граф на этих же векторах исполняется
-без ошибок.
+The difference is the cost of translating between two spaces. The errors are semantically plausible: `son − man + woman → mother` (instead of `daughter`), `brother − man + woman → mother` (instead of `sister`), `paris − france + italy → athens` (instead of `rome`). The model holds the male-to-female axis but loses the generation relation and part of the geography. This is a property of the linear layer, not of the graph: the graph executes on these same vectors without errors.
 
-## Операторы отношений
+## Relation operators
 
-Для пары «субъект + глагол» одного сложения мало: `dog + eat` — это не `meat`,
-а смесь собаки и еды. Поэтому для каждого глагола из таблицы фактов этапа 7
-строится линейный оператор `M_v: вектор субъекта → вектор объекта`:
+For a subject plus verb pair, one addition is not enough: `dog + eat` is not `meat`, it is a mixture of dog and food. For each verb in the stage-7 fact table this stage builds a linear operator `M_v: subject vector -> object vector`:
 
 ```text
 S · M_v ≈ O,   M_v = (SᵀS + λI)⁻¹ SᵀO,   λ = 100
 ```
 
-Это тоже линейный слой, но уже на 512 компонентах кодбука. Он обучается на
-проекции MiniLM, то есть на тех же векторах, которые придут в запросе.
+This is also a linear layer, now on the 512 codebook components. It is trained on the MiniLM projection, so on the same vectors that arrive in a query.
 
-| Запрос | Ответ | cos | Пар в обучении |
+| Query | Answer | cos | Training pairs |
 |---|---|---|---|
-| `dog eat` | **meat** | 0.880 | 120 |
+| `dog eat` | meat | 0.880 | 120 |
 | `cat eat` | meat | 0.918 | 120 |
-| `doctor work` | **hospital** | 0.989 | 20 |
-| `paris in` | **france** | 0.973 | 32 |
-| `table make` | **wood** | 0.991 | 22 |
+| `doctor work` | hospital | 0.989 | 20 |
+| `paris in` | france | 0.973 | 32 |
+| `table make` | wood | 0.991 | 22 |
 | `puppy live` | house | 0.988 | 40 |
 
-Честное ограничение: при 512 компонентах и 20–120 парах оператор может почти
-точно запомнить обучающие пары (`cos ≈ 0.99`). Поэтому проверять его нужно на
-новых субъектах: `kitten eat → meat 0.910` (в фактах у котёнка есть fish, milk,
-meat), `puppy eat → meat 0.886`. Для `cat eat` ответ `meat`, хотя в фактах
-перечислены `fish`, `milk`, `meat`: оператор возвращает обобщённую еду, а не
-первую строку таблицы. Это не подстановка ответа, а свойство усреднения по
-трём парам.
+Limitation: with 512 components and 20 to 120 pairs, the operator can memorize the training pairs almost exactly (`cos ≈ 0.99`). It therefore has to be tested on new subjects: `kitten eat → meat 0.910` (the kitten facts include fish, milk and meat) and `puppy eat → meat 0.886`. For `cat eat` the answer is `meat` although the facts list `fish`, `milk` and `meat`: the operator returns a generalized food, not the first row of the table. This is averaging over three pairs, not answer substitution.
 
-## Режим `--query` в C++
+## `--query` mode in C++
 
-Ядро получило новый режим: на вход — готовые векторы, на выход — слово и
-косинус. Формат запроса:
+The core has a new mode: ready vectors in, word and cosine out. Request format:
 
 ```json
 {
@@ -130,7 +88,7 @@ meat), `puppy eat → meat 0.886`. Для `cat eat` ответ `meat`, хотя 
   "width": 512,
   "n_words": 2000,
   "n_roles": 8,
-  "channels": [[...512 чисел...], [...], [...], [...]],
+  "channels": [[...512 numbers...], [...], [...], [...]],
   "graph": "results/graphs/analogy.json",
   "exclude": [502, 500, 501],
   "top": 5,
@@ -139,42 +97,35 @@ meat), `puppy eat → meat 0.886`. Для `cat eat` ответ `meat`, хотя 
 }
 ```
 
-* `channels` — векторы в порядке входов графа. Для аналогии это `a`, `b`, `c` и
-  нейтральный канал; для отношения — один канал.
-* `graph` необязателен. Без него ответ ищется по первому каналу.
-* `exclude` — id слов, которые нельзя возвращать (входные слова аналогии).
-* `min_ms` — сколько миллисекунд крутить замер, чтобы усреднить шум таймера.
-* `out` — JSON с топ-k, `best`, `margin`, `timing_us` и контрольной суммой.
+- `channels`: vectors in graph input order. For an analogy these are `a`, `b`, `c` and the neutral channel; for a relation there is one channel.
+- `graph` is optional. Without it the answer is searched from the first channel.
+- `exclude`: word ids that must not be returned (the input words of an analogy).
+- `min_ms`: how many milliseconds to repeat the measurement to average timer noise.
+- `out`: path for the response JSON. The response contains `top` (an array of `{id, word, cos}`), `best`, `second_cos`, `margin`, `timing_us` with `graph`, `readout` and `total`, `repeats` with the same three fields, and `load_ms`, together with the response header (`ok`, `engine`, `mode`) and the echoed request fields (`codebook`, `graph`, `width`, `n_words`, `n_channels`, `exclude`).
 
-C++ сам читает `glove100-dense-w512.json`, проверяет контрольную сумму кодбука
-(если она есть в паспорте), загружает граф, исполняет `executeConceptInto` и
-считает косинусы по 2000 строкам. Никаких новых зависимостей у ядра нет.
+C++ reads the codebook metadata **results/semantic/glove100-dense-w512.json**, verifies the codebook checksum when the metadata contains one, loads the graph, calls `executeConceptInto`, and computes cosines over all 2000 rows. The core gains no new dependencies.
 
 ## CLI
 
-Корневой вход — `cli.py`; вся логика в `diffgraph/translate_cli.py`.
+The root entry is **cli.py**; all logic is in **diffgraph/translate_cli.py**.
 
 ```powershell
 .\.venv\Scripts\python.exe cli.py "king - man + woman"
 .\.venv\Scripts\python.exe cli.py "dog eat"
 .\.venv\Scripts\python.exe cli.py --demo
 .\.venv\Scripts\python.exe cli.py --bench --repeat 8
-.\.venv\Scripts\python.exe cli.py --fit          # переобучить слой и операторы
+.\.venv\Scripts\python.exe cli.py --fit          # refit the layer and operators
 .\.venv\Scripts\python.exe cli.py "queen" --top 3
 .\.venv\Scripts\python.exe cli.py "dog eat" --json
 .\.venv\Scripts\python.exe cli.py --no-graph "king - man + woman"
 .\.venv\Scripts\python.exe cli.py --keep-inputs "king - man + woman"
 ```
 
-Поддерживаются `+`, `-`, юникодные минусы и запись без пробелов
-(`king-man+woman`). Если операторов нет, пара слов трактуется как
-«субъект + глагол», а одиночное слово — как концепт.
+`+`, `-`, Unicode minus and forms without spaces (`king-man+woman`) are supported. With no operators, a two-word pair is treated as subject plus verb and a single word as a concept.
 
-`python cli.py ...` системным интерпретатором тоже работает: если в нём нет
-torch, обёртка один раз перезапускает себя через `.venv`. Это удобно для
-проверки, но для скриптов лучше сразу указывать `.venv\Scripts\python.exe`.
+`python cli.py ...` with the system interpreter also works: when torch is missing, the wrapper restarts itself once through `.venv`. This is convenient for checks; scripts should call **.venv\Scripts\python.exe** directly.
 
-Вывод демо:
+The Python CLI prints Russian labels; both transcripts below are reproduced verbatim.
 
 ```text
   запрос:   king - man + woman
@@ -202,68 +153,67 @@ torch, обёртка один раз перезапускает себя чер
   ответ:    meat   cos=+0.8801   (запас +0.0771)
 ```
 
-## Замер скорости
+The demo is a single run. The benchmark section reports medians over repeated runs.
 
-Медианы по 8 повторам на запрос, прогретый процесс, `results/translate/benchmark.json`:
+## Benchmark
 
-| Что измеряется | Медиана |
+Medians over 8 repeats per query, warm process, **results/translate/benchmark.json**:
+
+| Measurement | Median |
 |---|---|
-| MiniLM + линейный слой + проекция | **5.17 мс** |
-| Граф в C++ (`analogy.json`) | **0.29 мкс** |
-| Поиск по 2000 × 512 | **0.30–0.36 мс** |
-| C++ ядро (граф + поиск, без старта) | **0.303 мс** |
-| C++ вместе с запуском процесса | **44.9 мс** |
-| Полный цикл CLI | ≈ 55 мс |
+| MiniLM + linear layer + projection | 5.17 ms |
+| Graph in C++ (`analogy.json`) | 0.29 µs |
+| Search over 2000 × 512 | 0.30-0.36 ms |
+| C++ core (graph + search, no startup) | 0.303 ms |
+| C++ including process startup | 44.9 ms |
+| Full CLI cycle | ≈ 55 ms |
 
-Ядро быстрее нейросетевой части в **×17.1**. Но в CLI запуск процесса на Windows
-стоит десятки миллисекунд: это цена command-line интерфейса, а не графа. Если
-вызывать `graph_evolve.exe --query` из уже работающего процесса (или держать
-ядро как библиотеку), остаётся ~0.3 мс.
+The core is faster than the neural part by a factor of 17.1. In the CLI, however, launching a process on Windows costs tens of milliseconds: that is the command-line cost, not the graph. Calling `graph_evolve.exe --query` from an already running process, or keeping the core as a library, leaves about 0.3 ms.
 
-Загрузка один раз: `Translator` (модель + кодбук + веса) — **≈ 0.1 с**;
-кодбук в C++ — **27–38 мс** на процесс. Первый запуск после простоя может быть
-заметно дороже (кэш файловой системы, антивирус); в замере первый вызов
-прогревается отдельно.
+One-time load: `Translator` (model, codebook, weights) takes about 0.1 s; the codebook in C++ takes 27 to 38 ms per process. The first run after idle can be noticeably more expensive (file cache, antivirus); the benchmark warms the first call separately.
 
-Почему поиск дороже графа: граф аналогии — 6 узлов, а поиск — 2000 косинусов по
-512 чисел, то есть ~1 млн умножений. Это тот же вывод, что на этапе 7: почти всё
-время уходит на перебор лексикона, а не на структуру.
+Why search costs more than the graph: the analogy graph has 6 nodes, while the search computes 2000 cosines over 512 numbers, about 1 million multiplications. This matches stage 7: almost all time goes to the lexicon scan, not to the structure.
 
-Граф, поиск и полный цикл замеряются в отдельных циклах, поэтому их сумма может
-отличаться на ±10%: это шум таймера и частота CPU, а не разные вычисления. Сами
-числа на ноутбуке плавают на 10–20% между прогонами; важны порядки величин.
+Graph, search and the full cycle are measured in separate loops, so their sum can differ by ±10%: this is timer noise and CPU frequency, not different work. On a laptop the numbers themselves vary by 10 to 20% between runs; the order of magnitude is what matters.
 
-## Файлы
+## C++ sources
 
-| Файл | Роль |
-|---|---|
-| `src/python/diffgraph/minilm.py` | локальный BERT: safetensors, WordPiece, forward, pooling |
-| `src/python/diffgraph/translate.py` | линейный слой, операторы отношений, мост в C++, `Translator` |
-| `src/python/diffgraph/translate_cli.py` | демо, замер, интерактивный режим |
-| `cli.py` | корневой вход |
-| `src/cpp/graph_evolve.cpp` | режим `--query`, top-k, таймеры |
-| `results/translate/minilm_to_glove100.npz` | веса линейного слоя |
-| `results/translate/minilm_to_glove100.json` | метрики обучения |
-| `results/translate/relation_ops.npz` | матрицы операторов (5 × 512 × 512) |
-| `results/translate/benchmark.json` | сырые замеры и сводка |
-| `results/translate/query.json` | последний запрос к C++ |
-| `results/translate/cpp_result.json` | последний ответ C++ |
+The C++ engine is split by responsibility. The executable is still **src/cpp/graph_evolve.exe**, all CLI flags are unchanged, and C++ console output is now in English.
 
-## Ограничения
+- **src/cpp/main.cpp** and **src/cpp/options.h**: entry and argument parsing.
+- **src/cpp/graph.h** and **src/cpp/graph.cpp**: op set, DAG, executors, structural multiplier, dataset and benchmark.
+- **src/cpp/evolve.h** and **src/cpp/evolve.cpp**: mutation, crossover, evolution.
+- **src/cpp/bench.cpp**: default multiplication benchmark flow.
+- **src/cpp/json.h** and **src/cpp/json.cpp**: JSON parsing and saving, diffgraph loader.
+- **src/cpp/tasks.h** and **src/cpp/tasks.cpp**: truth tables, concept table.
+- **src/cpp/words.h** and **src/cpp/words.cpp**: lexicon, word and semantic rows, retrieval.
+- **src/cpp/load.h** and **src/cpp/load.cpp**: loaded-graph evaluation and load mode.
+- **src/cpp/query.h** and **src/cpp/query.cpp**: `--query` mode, top-k, timers.
+- **src/cpp/generate.h** and **src/cpp/generate.cpp**: `--generate`.
+- **src/cpp/print.h** and **src/cpp/print.cpp**: all console output.
 
-* **Закрытый словарь 2000 слов.** Новое слово получает вектор, но ответ всё
-  равно выбирается из кодбука. Для слова вне словаря CLI печатает
-  «вне словаря».
-* **Модель англоязычная.** Русский текст для `all-MiniLM-L6-v2` — это в лучшем
-  случае `[UNK]`/куски WordPiece; интерфейс рассчитан на английские слова, как
-  и весь этап 7.
-* **Линейный слой — не переводчик.** 75.93% аналогий против 90.74% у GloVe:
-  часть отношений теряется при смене пространства. Это измерено, а не скрыто.
-* **Операторы отношений только для пяти глаголов** (`eat`, `live`, `in`, `make`,
-  `work`) — ровно тех, что есть в таблице фактов. Для остальных пар работает
-  сложение концептов.
-* **Это не диалог.** Никакой грамматики, местоимений и многословных вопросов:
-  запрос — это слово, арифметика слов или пара «субъект + глагол».
-* **`sentence_transformers` нет.** Официальный путь не проверен в этом
-  окружении; используется локальная реализация, сверенная по косинусам и
-  скорости, но не по битам с официальной библиотекой.
+## Files
+
+- **cli.py**: root entry.
+- **src/python/diffgraph/minilm.py**: local BERT: safetensors, WordPiece, forward, pooling.
+- **src/python/diffgraph/translate.py**: linear layer, relation operators, bridge to C++, `Translator`.
+- **src/python/diffgraph/translate_cli.py**: demo, benchmark, interactive mode.
+- **src/cpp/query.h** and **src/cpp/query.cpp**: `--query` mode, top-k, timers.
+- **src/cpp/words.h** and **src/cpp/words.cpp**: lexicon, semantic rows, retrieval.
+- **src/cpp/json.h** and **src/cpp/json.cpp**: request and response JSON.
+- **src/cpp/print.h** and **src/cpp/print.cpp**: console output.
+- **results/translate/minilm_to_glove100.npz**: linear layer weights.
+- **results/translate/minilm_to_glove100.json**: training metrics.
+- **results/translate/relation_ops.npz**: operator matrices (5 × 512 × 512).
+- **results/translate/benchmark.json**: raw measurements and summary.
+- **results/translate/query.json**: last request to C++.
+- **results/translate/cpp_result.json**: last response from C++.
+
+## Limitations
+
+- Closed 2000-word vocabulary. A new word gets a vector, but the answer is still selected from the codebook. For a word outside the vocabulary the CLI prints `вне словаря` (out of vocabulary).
+- The model is English-only. Russian text for `all-MiniLM-L6-v2` becomes `[UNK]` or WordPiece pieces at best; the interface targets English words, as does all of stage 7.
+- The linear layer is not a translator. 75.93% analogies versus 90.74% for GloVe: some relations are lost when the space changes. The difference is measured.
+- Relation operators cover only five verbs (`eat`, `live`, `in`, `make`, `work`), exactly those in the fact table. Other pairs use concept addition.
+- This is not a dialogue system. There is no grammar, no pronouns, no multi-word questions: a request is a word, word arithmetic, or a subject plus verb pair.
+- `sentence_transformers` is absent. The official path is not verified in this environment; the local implementation is checked by cosine and speed, not bit for bit against the official library.

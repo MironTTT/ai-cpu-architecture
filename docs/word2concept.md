@@ -1,78 +1,65 @@
-# Word2Concept: 500 слов, развязывание роли
+# Word2Concept: 500 Words, Role Unbinding
 
-**Цель:** проверить, выживает ли алгебра `BIND` при росте словаря с 15 понятий до
-500 слов.
+The goal is to test whether the `BIND` algebra survives vocabulary growth from 15 concepts to 500 words.
 
-## Зачем
+## Why
 
-Этап 5 дал вывод на 15 концептах. Это модель, а не язык: векторы там
-ортогональны почти автоматически, конкурентов 14. Нужен настоящий тест — 500
-слов, ширина 512, 499 конкурирующих кандидатов в ответе.
+Stage 5 produced a result on 15 concepts. That is a model, not a language: the vectors there are almost automatically orthogonal, and there are 14 competitors. A real test needs 500 words, width 512, and 499 competing candidates in the answer.
 
-## Задача
+## Task
 
-Фраза кодируется суперпозицией связок, вопрос — вектор роли:
+A phrase is encoded as a superposition of bindings; the question is a role vector:
 
-```
-F = S ⊗ r_кто + V ⊗ r_действие + O ⊗ r_что
-BIND(F, r_кто) = S + шум
+```text
+F = S ⊗ r_who + V ⊗ r_action + O ⊗ r_what
+BIND(F, r_who) = S + noise
 ```
 
-Ответ — одно из 500 слов, выбранное argmax по косинусу. Три задачи: `svo1` (одна
-клауза), `svo2` (две клаузы), `svo12` (смесь, клауза переключается нейтральным
-вектором). Слова — только идентификаторы, граф видит `id`.
+The answer is one of the 500 words, selected by argmax cosine. There are three tasks: `svo1` (one clause), `svo2` (two clauses), `svo12` (a mixture; the clause switches with a neutral vector). Words are identifiers only; the graph sees `id`.
 
-## Результат
+## Result
 
-| Задача | Строк | Узлов | Найдено градиентом | Точность |
+| Task | Rows | Nodes | Found by gradient | Accuracy |
 |---|---|---|---|---|
-| `svo1` | 15 000 | 1 | `BIND(query, fact)` | **100%** |
-| `svo2` | 12 000 | 2 | `BIND(q_role, BIND(q_clause, fact))` | **100%** |
-| `svo12` | 18 000 | 2 | `BIND(fact, BIND(q_clause, q_role))` | **100%** |
-| аналогии `A − B + C` (этап 7) | 54 | 2 | `PLUS(MINUS(c, b), a)` | 90.74% |
+| `svo1` | 15,000 | 1 | `BIND(query, fact)` | 100% |
+| `svo2` | 12,000 | 2 | `BIND(q_role, BIND(q_clause, fact))` | 100% |
+| `svo12` | 18,000 | 2 | `BIND(fact, BIND(q_clause, q_role))` | 100% |
+| analogies `A − B + C` (stage 7) | 54 | 2 | `PLUS(MINUS(c, b), a)` | 90.74% |
 
-Косинус правильного слова — `1/√k`, где `k` — число слагаемых в суперпозиции:
-0.5774 для одной клаузы, 0.4084 для двух. Это потолок, а не недобор.
+The cosine of the correct word is `1/√k`, where `k` is the number of terms in the superposition: 0.5774 for one clause and 0.4084 for two. This is the ceiling, not a shortfall.
 
-Обобщение: 50 слов из 500 не встречались в обучении. На строках с ними — 100%
-(4 089 / 5 658 / 7 302 строки).
+Generalization: 50 of the 500 words never appeared in training. On rows that contain them the accuracy is still 100% (4,089 / 5,658 / 7,302 rows).
 
-## Кодбук: вывод
+## Codebook
 
-Здесь нужен `hash` (псевдослучайный `±1`), а не Адамар.
+Here the codebook needs `hash` (pseudo-random ±1), not Hadamard.
 
-| Кодбук | `svo1` | `svo12` | cos ответа |
+| Codebook | `svo1` | `svo12` | Answer cos |
 |---|---|---|---|
-| `hash` | **100%** | **100%** | 0.5774 |
+| `hash` | 100% | 100% | 0.5774 |
 | `hadamard` | 33.57% | 22.60% | 0.5776 |
 
-Косинус одинаковый, разница — в конкуренте. В замкнутой XOR-группе шум
-развязывания `r_v ⊙ r_s` — снова строка кодбука, то есть другое слово с той же
-нормой. Возникает точная ничья, `argmax` решает её по номеру. У `hash` шум —
-вектор с cos ≈ 0.04, правильное слово опережает всех.
+The cosine is the same; the difference is the competitor. In a closed XOR group the unbinding noise `r_v ⊙ r_s` is again a codebook row, that is, a different word with the same norm. This creates an exact tie, and `argmax` resolves it by index. With `hash` the noise is a vector with cos ≈ 0.04, so the correct word leads every candidate.
 
-Правило: кодбук выбирается под то, что складывается в суперпозицию. На этапе 5
-замкнутость была несущей, здесь она вредна.
+Rule: the codebook is chosen for what is summed in the superposition. In stage 5 closure was essential; here it is harmful.
 
-## Вывод
+## Findings
 
-Работает: 100% на 45 000 строках, включая незнакомые слова. Структура найдена
-градиентом и минимальна — 1–2 узла.
+It works: 100% on 45,000 rows, including unseen words. The structure is found by gradient and is minimal, 1 to 2 nodes.
 
-Границы: смысла в векторах нет (`dog` и `wolf` не ближе, чем `dog` и `table`), это
-проверено на этапе 7. Ответ обязан быть одним из 500 слов. Скорость надо
-показывать двумя цифрами: граф — 0.2 мкс, поиск по лексикону — ~70 мкс (99.6%
-времени).
+Limits: the vectors carry no meaning (`dog` and `wolf` are no closer than `dog` and `table`), which stage 7 verified. The answer must be one of the 500 words. Speed has to be reported with two numbers: the graph takes 0.2 µs, the lexicon search about 70 µs (99.6% of the time).
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `src/python/diffgraph/lexicon.py` | 500 слов, 6 ролей, два кодбука |
-| `src/python/diffgraph/word.py` | тройки, клаузы, приманки, сборка строк |
-| `src/python/diffgraph/wsgraph.py` | дифференцируемый словарный граф |
-| `src/python/diffgraph/wstrain.py` | обучение, рестарты, выбор по `(точность, −узлы, cos)` |
-| `src/python/diffgraph/wsexport.py` | дискретный граф, поиск по лексикону, JSON |
-| `src/python/diffgraph/word_cli.py` | CLI и демо с фразами |
-| `src/cpp/graph_evolve.cpp` | режим `word`: генерация строк, argmax, вердикт |
-| `results/word_space.json` | сводка обучения |
+The word mode still runs through **src/cpp/graph_evolve.exe**; all CLI flags are unchanged, and C++ console output is now in English.
+
+- **src/python/diffgraph/lexicon.py**: 500 words, 6 roles, two codebooks.
+- **src/python/diffgraph/word.py**: triples, clauses, distractors, row assembly.
+- **src/python/diffgraph/wsgraph.py**: differentiable word graph.
+- **src/python/diffgraph/wstrain.py**: training, restarts, selection by `(accuracy, -nodes, cos)`.
+- **src/python/diffgraph/wsexport.py**: discrete graph, lexicon search, JSON.
+- **src/python/diffgraph/word_cli.py**: CLI and demo with phrases.
+- **src/cpp/words.h** and **src/cpp/words.cpp**: lexicon, word and semantic rows, retrieval; word mode row generation and argmax.
+- **src/cpp/load.h** and **src/cpp/load.cpp**: loaded-graph evaluation and load mode.
+- **src/cpp/print.h** and **src/cpp/print.cpp**: console output, including the word-mode verdict.
+- **results/word_space.json**: training summary.

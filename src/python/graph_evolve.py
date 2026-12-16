@@ -1,4 +1,4 @@
-"""Historical ("before") graph core; fixed version: src/cpp/graph_evolve.cpp."""
+"""Historical ("before") graph core; fixed version: src/cpp/graph.h and src/cpp/graph.cpp."""
 
 import random
 import time

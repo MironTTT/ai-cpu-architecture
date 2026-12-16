@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:46:59",
+  "generated": "2026-12-14T22:59:09",
   "engine": "cpp",
   "graphs": [
     {
@@ -14,7 +14,7 @@
       "boolean_domain": true,
       "execution": "int",
       "mode": "bit",
-      "examples_per_sec": 40392319,
+      "examples_per_sec": 37185846,
       "solved": true
     },
     {
@@ -29,7 +29,7 @@
       "boolean_domain": true,
       "execution": "int",
       "mode": "bit",
-      "examples_per_sec": 10027211,
+      "examples_per_sec": 10640520,
       "solved": true
     },
     {
@@ -49,7 +49,7 @@
       "confidence_max_error": 0.00000018,
       "table_sum_x": 120960.0000,
       "table_sum_y": 2949.4500,
-      "examples_per_sec": 27351457,
+      "examples_per_sec": 26634856,
       "solved": true
     },
     {
@@ -69,7 +69,7 @@
       "confidence_max_error": 0.00000018,
       "table_sum_x": 309120.0000,
       "table_sum_y": 7277.7599,
-      "examples_per_sec": 19509283,
+      "examples_per_sec": 18995337,
       "solved": true
     },
     {
@@ -84,7 +84,7 @@
       "boolean_domain": false,
       "execution": "float",
       "mode": "bit",
-      "examples_per_sec": 43838539,
+      "examples_per_sec": 46577827,
       "solved": true
     },
     {
@@ -99,7 +99,7 @@
       "boolean_domain": true,
       "execution": "int",
       "mode": "bit",
-      "examples_per_sec": 69453549,
+      "examples_per_sec": 69796112,
       "solved": true
     },
     {
@@ -118,7 +118,7 @@
       "min_margin": 0.32252929,
       "n_words": 500,
       "lexicon": "hash",
-      "examples_per_sec": 14354,
+      "examples_per_sec": 14922,
       "solved": true
     },
     {
@@ -137,7 +137,7 @@
       "min_margin": 0.08900088,
       "n_words": 500,
       "lexicon": "hash",
-      "examples_per_sec": 14262,
+      "examples_per_sec": 14676,
       "solved": true
     },
     {
@@ -156,7 +156,7 @@
       "min_margin": 0.12504113,
       "n_words": 500,
       "lexicon": "hash",
-      "examples_per_sec": 14323,
+      "examples_per_sec": 14779,
       "solved": true
     }
   ]

@@ -1,59 +1,45 @@
-# Дифференцируемый граф: топология из градиента
+# Differentiable graph: topology from gradient
 
-**Цель:** найти структуру вычисления обучением, а не написать её руками, и
-проверить, где этот метод ломается.
+The goal is to find the structure of a computation by training instead of writing it by hand, and to establish where the method fails.
 
-## Зачем
+## Why
 
-Рукописный граф доказал, что разреженный целочисленный граф работает. Следующий
-вопрос: может ли топология быть найдена, а не придумана. Выбор операции и входов
-узла — дискретное решение, поэтому оно делается мягким (Gumbel-Softmax +
-straight-through) и постепенно затвердевает.
+The hand-written graph showed that a sparse integer graph works. The next question is whether topology can be found rather than designed. Choosing the operation and inputs for a node is a discrete decision, so it is made soft (Gumbel-Softmax + straight-through) and hardens gradually.
 
-## Задача
+## Task
 
-Четыре задачи на таблице истинности: `parity4`, `add2`, `maj4`, `add8`.
-Жёсткий базис — `AND, OR, XOR, NAND, ADD, MUL, COPY`; вероятностный добавляет
-`SOFT_AND, SOFT_OR, SOFT_XOR, SOFT_NOT, AVG, THRESHOLD`. Сверху — дискретная
-добивка: локальный поиск правок структуры.
+Four tasks on a truth table: `parity4`, `add2`, `maj4`, `add8`. The hard basis is `AND`, `OR`, `XOR`, `NAND`, `ADD`, `MUL`, `COPY`; the probabilistic basis adds `SOFT_AND`, `SOFT_OR`, `SOFT_XOR`, `SOFT_NOT`, `AVG`, `THRESHOLD`. A discrete refinement stage follows: local search over structural edits.
 
-## Результат
+## Results
 
-| Задача | Строк | Чистый градиент | Итог | Узлов (выч.) |
+| Task | Rows | Pure gradient | Final | Computed nodes |
 |---|---|---|---|---|
-| `parity4` (чётность 4 бит) | 16 | **100%** | 100% | 3 |
-| `add2` (сумма 2+2 бит) | 16 | 93.75% | 100% (+добивка) | 8 |
-| `maj4` («два из четырёх») | 16 | 81.25% | 100% (+добивка) | 4 |
-| `add8` (сумма 8+8 бит) | 65 536 | **4.41%** | 100% только структурно | 37 |
-| `logic1` / `logic2` (этап 5) | 7 560 / 16 800 | **100%** | 100% | 1 / 2 |
+| `parity4` (4-bit parity) | 16 | 100% | 100% | 3 |
+| `add2` (2+2-bit sum) | 16 | 93.75% | 100% (after refinement) | 8 |
+| `maj4` (two of four) | 16 | 81.25% | 100% (after refinement) | 4 |
+| `add8` (8+8-bit sum) | 65 536 | 4.41% | 100% (built structurally) | 37 |
+| `logic1` / `logic2` (stage 5) | 7 560 / 16 800 | 100% | 100% | 1 / 2 |
 
-Проверка независимая: C++ строит эталон сам, Python до экспорта сверяет
-float- и int-исполнение бит-в-бит. `add8` проверен на всех 65 536 входах.
+The check is independent: C++ builds the reference itself, and before export Python compares float and int execution bit-exactly. `add8` was checked on all 65 536 inputs.
 
-## Вывод
+## Conclusion
 
-Градиент работает там, где ответ допускает частичную оценку. Логика и схемы до
-4 бит — 100%, структура совпадает с известной (XOR-дерево, полный сумматор,
-дерево средних).
+The gradient works where the answer allows partial credit. Logic and circuits up to 4 bits reach 100%, and the structure matches the known implementation (XOR tree, full adder, averaging tree).
 
-На `add8` — провал: 4.41% при случайном угадывании 0.2%. Граф выродился в
-`out8 = in7`, копию одного входа. Причина: нужна цепочка из восьми согласованных
-переносов, а и градиент, и добивка двигают структуру по одной правке. Добивка
-тоже не масштабируется: 119 838 кандидатов × 9.3 мс ≈ 18.5 мин на шаг. `add8`
-собран структурно (ripple-carry, 37 узлов, 100%), результат градиента сохранён в
-`add8.unsolved.json`.
+`add8` fails: 4.41% against 0.2% for random guessing. The graph degenerated into `out8 = in7`, a copy of one input. The task requires a chain of eight coordinated carries, while both the gradient and refinement move the structure one edit at a time. Refinement does not scale either: 119 838 candidates × 9.3 ms ≈ 18.5 min per step. `add8` was built structurally (ripple-carry, 37 nodes, 100%), and the gradient result is saved in **add8.unsolved.json**.
 
-Вероятностные узлы стоят в C++ 1.4–1.6×, а не на порядок. `maj4` обязана считать
-на `float`: `AVG` даёт 0.25 / 0.5 / 0.75.
+Probabilistic nodes cost 1.4–1.6× in C++, not an order of magnitude. `maj4` must execute in `float`: `AVG` produces 0.25 / 0.5 / 0.75.
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `src/python/diffgraph/model.py` | дифференцируемый граф, Gumbel-Softmax, маска DAG |
-| `src/python/diffgraph/tasks.py` | parity4, add2, maj4, add8 |
-| `src/python/diffgraph/train.py` | рестарты, температура, мягкий выход |
-| `src/python/diffgraph/refine.py` | дискретная добивка (булева и мягкая) |
-| `src/python/diffgraph/structural.py` | ripple-carry сумматор |
-| `src/python/diffgraph/export.py` | затвердевание и JSON |
-| `src/cpp/graph_evolve.cpp` | два исполнителя, генерация эталона, вердикт |
+- **src/python/diffgraph/model.py**: differentiable graph, Gumbel-Softmax, DAG mask
+- **src/python/diffgraph/tasks.py**: `parity4`, `add2`, `maj4`, `add8`
+- **src/python/diffgraph/train.py**: restarts, temperature, soft output
+- **src/python/diffgraph/refine.py**: discrete refinement (Boolean and soft)
+- **src/python/diffgraph/structural.py**: ripple-carry adder
+- **src/python/diffgraph/export.py**: hardening and JSON export
+- **src/cpp/graph.h**, **src/cpp/graph.cpp**: op set, DAG, `int` and `float` executors, structural multiplier
+- **src/cpp/tasks.h**, **src/cpp/tasks.cpp**: truth tables
+- **src/cpp/load.h**, **src/cpp/load.cpp**: loaded-graph evaluation and load mode
+- **src/cpp/print.h**, **src/cpp/print.cpp**: console output
+- **src/cpp/json.h**, **src/cpp/json.cpp**: diffgraph loader, JSON parsing and saving

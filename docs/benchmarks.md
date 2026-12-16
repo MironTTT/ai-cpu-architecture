@@ -1,85 +1,65 @@
-# Замеры производительности
+# Performance benchmarks
 
-**Цель:** измерить стоимость одного примера на CPU и сравнить её с плотной
-моделью.
+The benchmark measures the cost of one example on the CPU and compares it with a dense model.
 
-## Зачем
+## Why
 
-Тезис проекта — стоимость вычисления определяется структурой, а не числом
-параметров. Нужны воспроизводимые цифры на одном стенде и одной методике:
-скалярный код, один поток, без SIMD, без аллокаций внутри цикла.
+The project claim is that computation cost is determined by structure, not by parameter count. The numbers below are reproducible on one machine with one methodology: scalar code, one thread, no SIMD, no allocations inside the loop.
 
-## Задача
+## Setup
 
-Стенд: Intel Core i5-11400H, 16 ГБ, Windows 11, MSVC 19.43, `/O2`, один поток.
-Точность — один проход по 1000 примерам, эталон считается в C++. Скорость —
-батч повторяется до окна 250 мс после трёх прогревочных проходов.
+Test machine: Intel Core i5-11400H, 16 GB, Windows 11, MSVC 19.43, `/O2`, one thread. Accuracy is measured in one pass over 1000 examples, with the reference computed in C++. The throughput measurement repeats the batch until a 250 ms window after three warmup passes. All runs use **src/cpp/graph_evolve.exe**.
 
-## Результат
+## Results
 
-Умножение 4×4 (рукописный граф):
+4×4 multiplication (hand-written graph):
 
-| Метрика | Значение |
-|---|---|
-| Узлов / связей | 55 / 78 |
-| Точность | 100% (8000/8000 цифр) |
-| Скорость | ~11.7 млн/сек (0.085 мкс) |
-| Память графа | ~880 байт |
+- Nodes / edges: 55 / 78
+- Accuracy: 100% (8000/8000 digits)
+- Throughput: ~11.7M examples/s (0.085 µs per example)
+- Graph memory: ~880 bytes
 
-Графы, найденные обучением:
+Graphs found by training:
 
-| Задача | Узлов (с входами) | Исполнение | Примеров/сек |
+| Task | Nodes (with inputs) | Execution | Examples/s |
 |---|---|---|---|
-| `parity4` | 7 | `int` | ~77.8 млн |
-| `add2` | 12 | `int` | ~45.5 млн |
-| `maj4` | 8 | `float` | ~46.0 млн |
-| `add8` | 53 | `int` | ~12.0 млн |
+| `parity4` | 7 | `int` | ~77.8M |
+| `add2` | 12 | `int` | ~45.5M |
+| `maj4` | 8 | `float` | ~46.0M |
+| `add8` | 53 | `int` | ~12.0M |
 
-Цена вероятностных узлов (тот же граф, `--float`):
+Cost of probabilistic nodes (same graph, `--float`):
 
-| Граф | `int` | `float` | Замедление |
-|---|---|---|---|
-| `parity4` | 77.8 млн/с | 56.3 млн/с | 1.38× |
-| `add8` | 12.0 млн/с | 7.5 млн/с | 1.61× |
+- `parity4`: 77.8M examples/s in `int`, 56.3M examples/s in `float`, 1.38× slower
+- `add8`: 12.0M examples/s in `int`, 7.5M examples/s in `float`, 1.61× slower
 
-Векторные графы: цена исполнения и цена поиска ответа.
+Vector graphs: execution cost and answer retrieval cost.
 
-| Граф | Только граф | Граф + поиск | Доля поиска |
-|---|---|---|---|
-| `logic1` (ширина 16) | 27.0 млн/с | — | — |
-| `svo1` (500 слов) | 5.5 млн/с | 14–16 тыс/с | 99.7% |
-| `facts1` (2000 слов) | 6.1 млн/с | 3.6 тыс/с | 99.9% |
+- `logic1` (width 16): 27.0M examples/s for the graph alone, retrieval n/a
+- `svo1` (500 words): 5.5M examples/s for the graph alone, 14–16k examples/s for graph + retrieval, retrieval takes 99.7% of the time
+- `facts1` (2000 words): 6.1M examples/s for the graph alone, 3.6k examples/s for graph + retrieval, retrieval takes 99.9% of the time
 
-Text-to-Concept (этап 8, MiniLM → GloVe → кодбук → C++):
+Text-to-Concept (stage 8, MiniLM → GloVe → codebook → C++), medians:
 
-| Что | Медиана |
-|---|---|
-| MiniLM + линейный слой + проекция | 5.2 мс |
-| Граф `analogy` в C++ | 0.29 мкс |
-| Поиск по 2000 × 512 | 0.30–0.36 мс |
-| C++ ядро (без запуска процесса) | 0.30 мс |
-| C++ вместе с запуском процесса | 44.9 мс |
+- MiniLM + linear layer + projection: 5.2 ms
+- `analogy` graph in C++: 0.29 µs
+- Retrieval over 2000 × 512: 0.30–0.36 ms
+- C++ core (without process startup): 0.30 ms
+- C++ including process startup: 44.9 ms
 
-Подробности и методика — [text_to_concept.md](text_to_concept.md).
+Details and methodology are in [text_to_concept.md](text_to_concept.md).
 
-## Вывод
+## Conclusion
 
-Время линейно по числу узлов, а не по сложности задачи: `add8` (53 узла, 74
-связи) идёт со скоростью умножения (55 узлов, 78 связей) — ~12 против ~11.7
-млн/сек.
+Time is linear in node count, not in task complexity: `add8` (53 nodes, 74 edges) runs at the speed of multiplication (55 nodes, 78 edges), ~12M versus ~11.7M examples/s.
 
-Вероятностная логика стоит 1.4–1.6×, а не на порядок. В векторных графах
-доминирует не арифметика, а поиск по лексикону: он линейный и занимает 99.6–99.9%
-времени. При росте словаря это узкое место растёт линейно.
+Probabilistic logic costs 1.4–1.6×, not an order of magnitude. In vector graphs the dominant cost is lexicon retrieval, not arithmetic: retrieval is linear and takes 99.6–99.9% of the time. As the vocabulary grows, this bottleneck grows linearly.
 
-Разброс между прогонами ±10–20%: сравнивать порядок величины, а не третий знак.
-Сравнение с 3B-моделью условно: задачи разные.
+Run-to-run spread is ±10–20%: compare orders of magnitude, not the third digit. The comparison with the 3B model is conditional: the tasks differ.
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `src/cpp/graph_evolve.cpp` | замеры: прогревочные проходы, окно 250 мс, JSON |
-| `results/graph_cpp_results.json` | умножение 4×4 |
-| `results/diff_graph_cpp.json` | вердикт C++ по обученным графам |
-| `results/baseline_results.json` | baseline 3B-модели на GSM8K |
+- **src/cpp/bench.cpp**: benchmark runs, warmup passes, 250 ms window, JSON export
+- **results/graph_cpp_results.json**: 4×4 multiplication
+- **results/diff_graph_cpp.json**: C++ verdict for the trained graphs
+- **results/baseline_results.json**: 3B model baseline on GSM8K

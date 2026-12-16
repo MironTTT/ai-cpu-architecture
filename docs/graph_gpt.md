@@ -1,133 +1,106 @@
-# Graph-GPT: генерация текста переходом по графу
+# Graph-GPT: text generation by walking the graph
 
-**Цель:** научить граф порождать текст слово за словом — без трансформера,
-attention и чтения гигабайтов весов. Один шаг генерации — одно исполнение
-графа: оператор «следующее слово» применяется к векторам последних слов,
-результат ищется по кодбуку, выбирается слово, цикл повторяется.
+Stage 9 adds word-by-word text generation: the graph produces one word per execution, without a transformer, attention, or reading gigabytes of weights. One generation step is one graph execution: the next-word operator is applied to the vectors of the last words, the result is searched in the codebook, a word is selected, and the loop repeats.
 
-Это девятый этап. Он не меняет исполнитель: добавлены три операции
-(`MAT`, `BIAS`, `TANH`) и режим `--generate`.
+This stage does not change the executor: three operations (`MAT`, `BIAS`, `TANH`) and a `--generate` mode were added.
 
-> **Обновление, этап 10.** Порядок 2 заменён на линейную рекуррентность:
-> состояние 512 × 6 слоёв, 13 матричных умножений на токен, согласованность
-> пола 84% против 59% здесь. См. [`deep_state.md`](deep_state.md). Цифры ниже
-> остаются базой для сравнения, а `results/graphs/graphgpt.json` по-прежнему
-> исполняется (режим выбирается по полю `state_layers`).
+> Stage 10 update. Order 2 is replaced by a linear state-space recurrence: a 512-wide state with 6 layers, 13 matrix multiplications per token, and gender consistency of 84% versus 59% for the order-2 model. See [`deep_state.md`](deep_state.md). The numbers below remain the baseline for comparison, and **results/graphs/graphgpt.json** still executes (the mode is selected by the `state_layers` field).
 
-## Что именно обучено
+## What was trained
 
-Корпус — **TinyStories** (простые английские сказки), 1.8 МБ, 2189 историй.
-Токенизация: слова в нижнем регистре и знаки `. , ! ? ; :`; редкие слова
-заменяются на `<unk>`. Словарь — 3693 токена, включая `<pad> <bos> <unk> <eos>`.
+The corpus is TinyStories (simple English stories), 1.8 MB, 2189 stories. Tokenization: lowercased words and the punctuation marks `. , ! ? ; :`; rare words are replaced with `<unk>`. The vocabulary has 3693 tokens, including `<pad> <bos> <unk> <eos>`.
 
-Модель — не LLM. Это линейный переход порядка 2 с нелинейностью:
+The model is not an LLM. It is a linear order-2 transition with a nonlinearity:
 
 ```text
-e_i = normalize(E[word_i])                  # кодбук: 3693 × 512
+e_i = normalize(E[word_i])                  # codebook: 3693 × 512
 h   = tanh(e_1 @ M1 + e_2 @ M2 + b)         # M1, M2: 512 × 512
 z   = normalize(h @ M_out)                  # M_out: 512 × 512
-p(next) = softmax(scale · cos(z, E[word]))  # ближайшее слово кодбука
+p(next) = softmax(scale · cos(z, E[word]))  # nearest codebook word
 ```
 
-Всего **~2.7 млн параметров**: 3693×512 кодбук + три матрицы 512×512 + bias.
-Обучение — PyTorch, AdamW, 8 эпох, cross-entropy по косинусу. В C++ переносятся
-только числа: кодбук `.f32`, три матрицы `.f32`, bias и масштаб логитов.
+In total, about 2.7 million parameters: a 3693×512 codebook, three 512×512 matrices, and a bias. Training uses PyTorch, AdamW, 8 epochs, and cross-entropy over cosine. Only numbers are moved to C++: the `.f32` codebook, three `.f32` matrices, the bias, and the logit scale.
 
-Порядок 2 означает, что следующее слово зависит от двух предыдущих. Этого
-хватает на связные предложения, но не на план рассказа: модель не помнит, кого
-она назвала «he», и не удерживает сюжет.
+Order 2 means the next word depends on the two previous words. That is enough for coherent sentences but not for a story plan: the model does not remember whom it called `he` and does not keep the plot.
 
-## Граф в C++
+## Graph in C++
 
 ```text
-вход 0: вектор слова t-1 ── MAT(M1) ─┐
-вход 1: вектор слова t-2 ── MAT(M2) ─┤
+input 0: word vector t-1 ── MAT(M1) ─┐
                                      ├─ PLUS ─ BIAS ─ TANH ─ MAT(M_out) ─→ z
-                                     ┘
+input 1: word vector t-2 ── MAT(M2) ─┘
 ```
 
-`MAT` умножает вектор на матрицу 512×512, `BIAS` прибавляет вектор, `TANH`
-нелинейность. Выход `z` сравнивается по косинусу со всеми 3693 словами кодбука.
+`MAT` multiplies a vector by a 512×512 matrix, `BIAS` adds a vector, and `TANH` is the nonlinearity. The output `z` is compared by cosine with all 3693 codebook words.
 
-## Генерация и temperature
+## Generation and temperature
 
 ```powershell
-# 20 слов, как в задании
+# 20 words, as in the task
 .\src\cpp\graph_evolve.exe --generate results\graphs\graphgpt.json `
     --prompt "once upon a time" --tokens 20 --temperature 0.8 --top-k 5
 
-# демо на 5–10 предложений (из корня проекта)
+# demo of 5 to 10 sentences (from the project root)
 .\src\cpp\run.ps1 -Generate --demo
 
-# длинный текст с параметрами
+# long text with parameters
 .\src\cpp\graph_evolve.exe --generate results\graphs\graphgpt.json `
     --prompt "the little dog" --tokens 140 --sentences 8 `
     --temperature 0.9 --top-k 8 --repeat-penalty 1.15 `
     --out results\graphgpt\demo.json
 ```
 
-Сэмплирование устроено так:
+Sampling works as follows:
 
-1. логиты — косинус, умноженный на `scale`;
-2. деление на `temperature`: `T < 1` делает распределение острее, `T > 1` —
-   ровнее; при `T → 0` получается argmax;
-3. штраф за повтор слов из последних 8 токенов;
-4. выбор из `top-k` лучших по softmax.
+1. logits are the cosine multiplied by `scale`;
+2. division by `temperature`: `T < 1` sharpens the distribution, `T > 1` flattens it; as `T → 0` the result is argmax;
+3. a penalty for words repeated from the last 8 tokens;
+4. a choice from the `top-k` best by softmax.
 
-Именно температура даёт «творчество»: при `T=0.8` модель иногда берёт второе
-или третье слово, а не самое вероятное. При `T=0.1` текст вырождается в
-повторяющуюся конструкцию, при `T=1.2` — связность падает, фразы становятся
-рыхлыми.
+Temperature is what produces variation: at `T=0.8` the model sometimes takes the second or third word instead of the most likely one. At `T=0.1` the text degenerates into a repeated construction; at `T=1.2` coherence drops and phrases become loose.
 
-Пример реального вывода C++ (`--demo`, seed 42, 7 предложений):
+Example of real C++ output (`--demo`, seed 42, 7 sentences):
 
 > Once upon a time there was a little girl named lily. She was so excited. He
 > asked his mom and dad said, I have a new toy. One day, lily saw a small boy
 > named timmy. He wanted to do something else. One day, he saw that the cat,
 > and it was so surprised when he got a towel and ran away. The end.
 
-Это связный детский рассказ с завязкой и концовкой, но видно и главное
-ограничение: «lily» стала «he», а сюжет меняется на середине. Модель выбирает
-правдоподобное следующее слово, а не помнит план.
+This is a coherent children's story with a setup and an ending, but the main limitation is visible: "lily" becomes "he", and the plot changes in the middle. The model chooses a plausible next word; it does not remember a plan.
 
-## Результаты
+## Results
 
-| Метрика | Значение |
+| Metric | Value |
 |---|---|
-| Корпус | 1.8 МБ, 2189 историй, 368 420 обучающих токенов |
-| Словарь / ширина | 3693 / 512 |
-| Параметры | ~2.7 млн (кодбук + три матрицы + bias) |
-| Top-1 следующего слова (val) | **29.44%** (униграмма — 1.79%) |
-| Perplexity (val) | **37.16** |
-| Скорость C++ | **~1.1 мс/токен** (граф + поиск по 3693 словам) |
+| Corpus | 1.8 MB, 2189 stories, 368,420 training tokens |
+| Vocabulary / width | 3693 / 512 |
+| Parameters | ~2.7M (codebook + three matrices + bias) |
+| Top-1 next word (val) | 29.44% (unigram 1.79%) |
+| Perplexity (val) | 37.16 |
+| C++ speed | ~1.1 ms/token (graph + search over 3693 words) |
 
-Top-1 в 16 раз выше униграммы: модель действительно использует предыдущие
-слова, а не частоты. Но 29.44% — это не качество LLM: ошибка в каждом третьем
-слове видна в тексте как потеря местоимений и повторы.
+Top-1 is 16 times the unigram rate: the model does use previous words, not frequencies. But 29.44% is not LLM quality: errors are visible in the text as lost pronouns and repetitions.
 
-## Честно об ограничениях
+## Limitations
 
-* **Это не диалог и не LLM.** Нет attention, нет плана, нет памяти кроме двух
-  предыдущих слов. Модель не отвечает на вопросы и не следует инструкциям.
-* **Английский язык.** Корпус английский, поэтому `--prompt "Собака"` не
-  сработает: нужно `dog`. Русского кодбука на этом этапе нет.
-* **Пословная модель.** Формы слов — отдельные токены; морфологии нет.
-* **Повторы.** На длинном тексте возможны циклы; помогает `--repeat-penalty`,
-  но не устраняет причину.
-* **Скорость.** Поиск по кодбуку — около 70% времени шага; это та же цена, что
-  и на этапе 7, и она растёт линейно со словарём.
-* **2.7 млн параметров против миллиардов у LLM** — сравнение по качеству
-  бессмысленно; сравнивать можно только стоимость шага и размер.
+* This is not dialogue and not an LLM. There is no attention, no plan, and no memory beyond the two previous words. The model does not answer questions or follow instructions.
+* English only. The corpus is English, so `--prompt "Собака"` does not work; use `dog`. There is no Russian codebook at this stage.
+* Word-level model. Word forms are separate tokens; there is no morphology.
+* Repetitions. Long text can loop; `--repeat-penalty` helps but does not remove the cause.
+* Speed. Codebook search is about 70% of the step time; this is the same cost as at stage 7, and it grows linearly with the vocabulary.
+* 2.7 million parameters versus billions in LLMs: a quality comparison is meaningless; only step cost and size can be compared.
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `data/graphgpt/corpus.txt` | корпус TinyStories, 1.8 МБ |
-| `src/python/diffgraph/graphgpt.py` | токенизация, модель, обучение, экспорт |
-| `src/python/diffgraph/graphgpt_cli.py` | `python -m diffgraph.graphgpt_cli train|demo` |
-| `results/graphgpt/codebook-w512.f32` | кодбук 3693×512, `float32` |
-| `results/graphgpt/transition-{1,2}-w512.f32` | матрицы переходов |
-| `results/graphgpt/output-w512.f32` | выходная проекция |
-| `results/graphs/graphgpt.json` | граф для C++ |
-| `results/graphgpt/train.json` | история обучения и метрики |
+* **data/graphgpt/corpus.txt**: TinyStories corpus, 1.8 MB.
+* **src/python/diffgraph/graphgpt.py**: tokenization, model, training, export.
+* **src/python/diffgraph/graphgpt_cli.py**: `python -m diffgraph.graphgpt_cli train|demo`.
+* **results/graphgpt/codebook-w512.f32**: codebook 3693×512, `float32`.
+* **results/graphgpt/transition-{1,2}-w512.f32**: transition matrices.
+* **results/graphgpt/output-w512.f32**: output projection.
+* **results/graphs/graphgpt.json**: graph for C++.
+* **results/graphgpt/train.json**: training history and metrics.
+* **src/cpp/graph.h**, **src/cpp/graph.cpp**: `MAT`, `BIAS`, `TANH`, and DAG execution.
+* **src/cpp/generate.h**, **src/cpp/generate.cpp**: generation loop, temperature, top-k, repetition penalty.
+* **src/cpp/main.cpp**: entry point and flag parsing.
+* **src/cpp/graph_evolve.exe**: built executable; all CLI flags are unchanged.

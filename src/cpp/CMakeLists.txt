@@ -9,7 +9,21 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-add_executable(graph_evolve graph_evolve.cpp)
+add_executable(graph_evolve
+    main.cpp
+    bench.cpp
+    graph.cpp
+    evolve.cpp
+    tasks.cpp
+    words.cpp
+    load.cpp
+    query.cpp
+    generate.cpp
+    json.cpp
+    print.cpp)
+
+# Executors and table generators are header-inlined on purpose: the hot loops
+# need cross-translation-unit inlining under /O2 without link-time codegen.
 
 if(MSVC)
     target_compile_options(graph_evolve PRIVATE /W4 /utf-8 /O2)
@@ -17,7 +31,8 @@ else()
     target_compile_options(graph_evolve PRIVATE -Wall -Wextra -O3)
 endif()
 
-# Бинарник кладём рядом с исходником, а не в build/
+# The binary sits next to the sources, not in build/, so run.ps1 and the Python
+# tools find it at the historical path.
 set_target_properties(graph_evolve PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}"

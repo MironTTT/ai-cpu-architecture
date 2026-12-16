@@ -1,61 +1,47 @@
-# Semantic Concept Space: настоящие эмбеддинги
+# Semantic concept space: real embeddings
 
-**Цель:** проверить, работает ли та же алгебра, когда векторы слов коррелируют по
-смыслу, а не почти ортогональны.
+The goal is to test whether the same algebra works when word vectors correlate by meaning rather than being nearly orthogonal.
 
-## Зачем
+## Why
 
-На этапе 6 словарь вырос до 500 слов, но векторы были псевдослучайными: `dog` и
-`wolf` не ближе друг к другу, чем `dog` и `table`. Меняется только кодбук — на
-GloVe, — и проверяется, выживает ли развязывание и появляется ли семантика.
+At stage 6 the vocabulary grew to 500 words, but the vectors were pseudorandom: `dog` and `wolf` were no closer to each other than `dog` and `table`. Only the codebook changes (to GloVe), and the test is whether unbinding survives and semantics appears.
 
-## Задача
+## Task
 
-GloVe `glove-wiki-gigaword-100`, 2000 слов, 100 чисел на слово. Проекция на 512
-компонент детерминированная: центрирование → JL `±1/√w` → нормировка → масштаб
-`√512`. Роли и нейтраль остались как на этапе 6 — меняется одно отображение
-«слово → вектор».
+GloVe model `glove-wiki-gigaword-100` with 2000 words and 100 numbers per word. The projection to 512 components is deterministic: centering, JL `±1/√w`, normalization, scaling by `√512`. Roles and the neutral channel remain as in stage 6; only one mapping, word → vector, changes.
 
-Четыре задачи: `facts1` (один факт, три вопроса), `facts2` (два факта в
-суперпозиции), `chain` (`A > B > C`, кто средний), `analogy` (`A − B + C`).
+Four tasks: `facts1` (one fact, three questions), `facts2` (two facts in superposition), `chain` (`A > B > C`, who is in the middle), `analogy` (`A − B + C`).
 
-## Результат
+## Results
 
-| Задача | Строк | Узлов | Python | C++ | Найдено градиентом |
+| Task | Rows | Nodes | Python | C++ | Found by gradient |
 |---|---|---|---|---|---|
-| `facts1` | 702 | 1 | **100%** | **100%** | `BIND(query, fact)` |
-| `facts2` | 1 404 | 2 | **100%** | **100%** | `BIND(q_role, BIND(q_clause, fact))` |
-| `chain` | 680 | 2 | **100%** | **100%** | `BIND(f1, BIND(lt, fact))` |
-| `analogy` | 54 | 2 | **90.74%** | **90.74%** | `PLUS(MINUS(c, b), a)` |
+| `facts1` | 702 | 1 | 100% | 100% | `BIND(query, fact)` |
+| `facts2` | 1 404 | 2 | 100% | 100% | `BIND(q_role, BIND(q_clause, fact))` |
+| `chain` | 680 | 2 | 100% | 100% | `BIND(f1, BIND(lt, fact))` |
+| `analogy` | 54 | 2 | 90.74% | 90.74% | `PLUS(MINUS(c, b), a)` |
 
-Кодбук: `corr(cos) = 0.957` с GloVe, ближайший сосед совпадает у 80.5% слов.
-`dog → cat 0.875`, `king → throne 0.628`, `meat → chicken 0.797`.
+Codebook: `corr(cos) = 0.957` with GloVe; the nearest neighbour agrees for 80.5% of words. `dog → cat 0.875`, `king → throne 0.628`, `meat → chicken 0.797`.
 
-C++ строит таблицу сам из списка слов и сходится с Python по всем 2 840 строкам.
+C++ builds the table itself from the word list and matches Python on all 2 840 rows.
 
-## Вывод
+## Conclusion
 
-Алгебра работает на настоящих эмбеддингах: 100% на 2 786 строках из 2 840 при
-попарных косинусах до 0.99. Развязывание остаётся на теоретическом уровне
-(0.584 против `1/√3 = 0.577`).
+The algebra works on real embeddings: 100% on 2 786 of 2 840 rows, with pairwise cosines up to 0.99. Unbinding remains at the theoretical level (0.584 against `1/√3 = 0.577`).
 
-100% на фактах — это алгебра, а не семантика: на случайных векторах те же задачи
-дают те же 100%. Смысл обязателен только для аналогий: `A − B + C` падает с
-90.74% до **0.00%** на случайных векторах. Пять ошибок из 54 семантически
-осмысленны (`brother − man + woman → daughter`), потолок задаёт геометрия GloVe,
-а не схема графа.
+Perfect accuracy on facts comes from algebra, not from semantics: on random vectors the same tasks produce the same 100%. Meaning is required only for analogies: `A − B + C` drops from 90.74% to 0.00% on random vectors. Five of the 54 errors are semantically sensible (`brother − man + woman → daughter`); the ceiling comes from GloVe geometry, not from the graph scheme.
 
-Границы: открытого словаря нет, ответ — одно из 2000 слов. `chain` — это
-развязывание, а не строгая транзитивность: связывания переменной в схеме нет.
+## Limits
 
-## Файлы
+There is no open vocabulary, and the answer is one of 2000 words. `chain` tests unbinding, not strict transitivity: the scheme has no variable binding.
 
-| Файл | Роль |
-|---|---|
-| `src/python/diffgraph/semantic.py` | GloVe → кодбук, JL-проекция, отчёт о геометрии |
-| `src/python/diffgraph/semtask.py` | четыре задачи и формулы строк |
-| `src/python/diffgraph/sem_cli.py` | CLI `build`/`neighbours`/`train`/`demo` |
-| `src/cpp/graph_evolve.cpp` | `PLUS`/`MINUS`, чтение кодбука, генерация строк |
-| `results/semantic_space.json` | сводка: кодбук, задачи, проверки |
-| `results/semantic/glove100-dense-w512.f32` | кодбук 2009 × 512 `float32` |
-| `results/graphs/{facts1,facts2,chain,analogy}.json` | графы + спецификация таблиц |
+## Files
+
+- **src/python/diffgraph/semantic.py**: GloVe → codebook, JL projection, geometry report
+- **src/python/diffgraph/semtask.py**: four tasks and row formulas
+- **src/python/diffgraph/sem_cli.py**: CLI `build` / `neighbours` / `train` / `demo`
+- **src/cpp/graph.h**, **src/cpp/graph.cpp**: `PLUS` and `MINUS`
+- **src/cpp/words.h**, **src/cpp/words.cpp**: lexicon, word and semantic rows, retrieval
+- **results/semantic_space.json**: summary of the codebook, tasks and checks
+- **results/semantic/glove100-dense-w512.f32**: codebook 2009 × 512 `float32`
+- **results/graphs/facts1.json**, **results/graphs/facts2.json**, **results/graphs/chain.json**, **results/graphs/analogy.json**: graphs and table specifications

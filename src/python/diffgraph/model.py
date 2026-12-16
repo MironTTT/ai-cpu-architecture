@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# Order must match opFromName() in src/cpp/graph_evolve.cpp.
+# Order must match opFromName() in src/cpp/graph.h.
 ALL_OPS: tuple[str, ...] = (
     # hard boolean basis
     "AND", "OR", "XOR", "NAND", "ADD", "MUL", "COPY",

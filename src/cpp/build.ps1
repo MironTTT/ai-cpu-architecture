@@ -1,13 +1,23 @@
-﻿# Build graph_evolve.cpp: MSVC via vswhere/vcvars64.bat, else g++ from PATH.
+# Build graph_evolve: MSVC via vswhere/vcvars64.bat, else g++ from PATH.
+#
+# All translation units are compiled in one cl invocation. Headers keep the
+# executors inline, so splitting the sources does not cost inlining.
 
 $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$src  = Join-Path $here 'graph_evolve.cpp'
 $exe  = Join-Path $here 'graph_evolve.exe'
-$obj  = Join-Path $here 'graph_evolve.obj'
+$objDir = Join-Path $here 'obj'
 
-if (-not (Test-Path $src)) { throw "Не найден исходник: $src" }
+$sources = @(
+    'main.cpp', 'bench.cpp', 'graph.cpp', 'evolve.cpp', 'tasks.cpp',
+    'words.cpp', 'load.cpp', 'query.cpp', 'generate.cpp', 'json.cpp',
+    'print.cpp'
+)
+
+foreach ($s in $sources) {
+    if (-not (Test-Path (Join-Path $here $s))) { throw "missing source: $s" }
+}
 
 function Find-Vcvars {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -36,21 +46,24 @@ function Find-Vcvars {
 $vcvars = Find-Vcvars
 
 if ($vcvars) {
-    Write-Host "MSVC:  $vcvars"
-    $cmdLine = 'call "{0}" >nul && cl /nologo /std:c++17 /O2 /W4 /utf-8 /EHsc "{1}" /Fe:"{2}" /Fo:"{3}"' -f `
-        $vcvars, $src, $exe, $obj
+    if (Test-Path $objDir) { Remove-Item $objDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $objDir | Out-Null
+    Write-Host "[build] compiler=msvc vcvars=$vcvars"
+    $srcArgs = ($sources | ForEach-Object { '"' + (Join-Path $here $_) + '"' }) -join ' '
+    $cmdLine = 'call "{0}" >nul && cl /nologo /std:c++17 /O2 /W4 /utf-8 /EHsc /Fo:"{1}\\" /Fe:"{2}" {3}' -f `
+        $vcvars, $objDir, $exe, $srcArgs
     & cmd.exe /c $cmdLine
-    if ($LASTEXITCODE -ne 0) { throw "cl.exe завершился с кодом $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) { throw "cl.exe exit=$LASTEXITCODE" }
+    Remove-Item $objDir -Recurse -Force
 } else {
     $gpp = Get-Command g++ -ErrorAction SilentlyContinue
     if (-not $gpp) {
-        throw "Не найден ни MSVC (vswhere/vcvars64.bat), ни g++ в PATH."
+        throw "no compiler found: neither MSVC (vswhere/vcvars64.bat) nor g++ in PATH"
     }
-    Write-Host "g++:   $($gpp.Source)"
-    & $gpp.Source -std=c++17 -O3 -march=native -Wall -Wextra -o $exe $src
-    if ($LASTEXITCODE -ne 0) { throw "g++ завершился с кодом $LASTEXITCODE" }
+    Write-Host "[build] compiler=g++ path=$($gpp.Source)"
+    $srcArgs = $sources | ForEach-Object { Join-Path $here $_ }
+    & $gpp.Source -std=c++17 -O3 -march=native -Wall -Wextra -o $exe @srcArgs
+    if ($LASTEXITCODE -ne 0) { throw "g++ exit=$LASTEXITCODE" }
 }
 
-if (Test-Path $obj) { Remove-Item $obj -Force }
-
-Write-Host "Собрано: $exe"
+Write-Host "[build] exe=$exe"

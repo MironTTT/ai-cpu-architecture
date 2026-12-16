@@ -1,56 +1,67 @@
-# Графовое ядро: умножение на разреженном графе
+# Graph core: multiplication on a sparse operation graph
 
-**Цель:** проверить, что разреженный целочисленный граф умножает 4-значные числа
-на CPU без матриц, GPU и весов в RAM.
+Goal: a sparse integer graph multiplies 4-digit numbers on the CPU without
+matrices, a GPU, or weights streamed from RAM.
 
-## Зачем
+## Why this shape
 
-Первый этап задаёт базу проекта. Вычисление — это структура, а не плотные веса.
-Граф хранится как плоский массив узлов, рёбра смотрят строго назад, исполнение —
-один линейный проход, O(N) на пример.
+The first stage sets the base for the rest of the project. Computation is
+structure, not dense weights. The graph is a flat array of nodes, every edge
+points strictly backwards, and execution is one linear pass, O(N) per example.
 
-## Задача
+Node values are 32-bit integers. There are no floating-point weights anywhere in
+the integer path, so the whole graph plus its value buffer stays resident in L1.
 
-Умножение в столбик, собранное вручную: 8 входных цифр, 8 выходных. Каскад
-переносов между колонками:
+## Task
+
+Long multiplication assembled by hand: 8 input digits, 8 output digits. Carries
+cascade between columns:
 
 ```
 s_k = colsum[k] + carry_{k-1};  digit_k = s_k % 10;  carry_k = s_k / 10
 ```
 
-Перенос — целое число, а не цифра. Сумма в колонке доходит до 234, перенос — до
-23, поэтому `carry_k` подаётся на вход следующей колонки как обычное значение.
+A carry is an integer, not a digit. A 4×4 column sum peaks near 234, so the
+carry reaches about 23, which is why `carry_k` feeds the next column as an
+ordinary value rather than being clamped to a decimal digit.
 
-## Результат
+## Result
 
-| Метрика | Значение |
-|---|---|
-| Узлов / связей | 55 / 78 (133 параметра) |
-| Точность | 100% (8000/8000 цифр, 1000/1000 примеров) |
-| Скорость | ~11.7 млн примеров/сек (0.085 мкс) |
-| Память графа с буфером | ~880 байт |
+- Nodes and edges: 55 / 78, 133 parameters.
+- Accuracy: 100% (8000/8000 digits, 1000/1000 examples).
+- Speed: about 11.7 million examples per second, 0.085 µs per example.
+- Graph plus value buffer: about 880 bytes.
 
-Обобщение: 1..9 цифр — всюду 100%, узлов от 7 до 215. Рост квадратичный.
+Generalization: 1 to 9 digits all reach 100%, with 7 to 215 nodes. Node count
+grows quadratically with the digit count.
 
-## Вывод
+## Conclusion
 
-Каскадный сумматор работает: точность 100% на всех разрядностях, время линейно
-по числу узлов. Три исполнителя в одном движке: `int`, `float` и векторный
-(`float[width]`) для концепт-графов.
+The cascaded adder works: full accuracy at every width, and execution time grows
+linearly with the node count. Three executors share one engine: int, float, and
+the vector executor (`float[width]`) used by concept graphs.
 
-Что не сработало: эволюция структуры с нуля. За 15 поколений fitness вырос
-0.096 → 0.166, но алгоритм умножения не появился. Структуру задали руками.
+What did not work: evolving the structure from scratch. Over 15 generations
+fitness rose from 0.096 to 0.166, but the multiplication algorithm never
+appeared. The structure was therefore written by hand.
 
-## Баг, который был
+## The bug that was there
 
-В Python-версии перенос считался, но не подключался: узлы `DIV10` создавались
-после сборки сумм колонок. Исправлено явной передачей `carry_k` в колонку `k+1`.
+The Python version computed the carry but never connected it: `DIV10` nodes were
+created after the column sums were assembled. The fix passes `carry_k` explicitly
+into column `k+1`.
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `src/cpp/graph_evolve.cpp` | модель графа, три исполнителя, сумматор, эволюция |
-| `src/cpp/build.ps1`, `Makefile`, `CMakeLists.txt` | сборка |
-| `src/python/graph_evolve.py` | историческая (багованная) версия, эталон «до» |
-| `results/graph_cpp_results.json` | машинночитаемый результат |
+- `src/cpp/graph.h`: node and graph model, op table, three executors.
+- `src/cpp/graph.cpp`: structural multiply graph, dataset, benchmark, cascade
+  analysis.
+- `src/cpp/evolve.cpp`: random start, mutation, crossover, fitness, selection.
+- `src/cpp/bench.cpp`: default mode that builds, benchmarks, and reports the
+  graph.
+- `src/cpp/print.cpp`: all console output.
+- `src/cpp/build.ps1`, `src/cpp/Makefile`, `src/cpp/CMakeLists.txt`: build entry
+  points.
+- `src/python/graph_evolve.py`: historical (buggy) version, the "before"
+  reference.
+- `results/graph_cpp_results.json`: machine-readable result.

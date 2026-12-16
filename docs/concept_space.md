@@ -1,44 +1,41 @@
-# Концепт-пространство: дедукция на векторах
+# Concept Space: Deduction on Vectors
 
-**Цель:** проверить, что алгебра связывания даёт вывод, а не только арифметику.
+The goal is to verify that the binding algebra produces inference, not only arithmetic.
 
-## Зачем
+## Why
 
-Арифметику CPU считает сам. Ценность графа — в структуре там, где нужен вывод:
-«все люди смертны» + «Сократ — человек» → «Сократ смертен». Вход здесь не биты,
-а векторы понятий с уверенностями.
+The CPU performs arithmetic on its own. The value of the graph is structure for inference: "all men are mortal" plus "Socrates is a man" yields "Socrates is mortal". The input here is not bits but concept vectors with confidences.
 
-## Задача
+## Task
 
-Понятия — 15 строк матрицы Адамара `±1` ширины 16. Свойства, на которых держится
-вывод:
+Concepts are 15 rows of a Hadamard `±1` matrix of width 16. The properties that carry the inference:
 
-```
-h_i ⊙ h_j = h_{i xor j}          BIND: произведение двух концептов — снова концепт
-(w_f·h_A) ⊙ (w_r·h_{A⊕B}) = w_f·w_r·h_B    Modus Ponens — одно связывание
+```text
+h_i ⊙ h_j = h_{i xor j}          BIND: the product of two concepts is again a concept
+(w_f·h_A) ⊙ (w_r·h_{A⊕B}) = w_f·w_r·h_B    Modus Ponens: one binding
 ```
 
-Уверенность — множитель, отрицание — знак вектора. Поэтому Modus Tollens не
-требует отдельной операции: та же структура `BIND` с отрицательным входом.
-Считывание — сходство с запросом: `clamp(mean(x·query), 0, 1)`.
+Confidence is a multiplier; negation is the sign of the vector. Modus Tollens therefore needs no separate operation: the same `BIND` structure with a negative input. The readout is similarity to the query: `clamp(mean(x·query), 0, 1)`.
 
-## Результат
+## Result
 
-| Задача | Строк | Узлов | Точность | Ошибка уверенности |
+| Task | Rows | Nodes | Accuracy | Confidence error |
 |---|---|---|---|---|
-| `logic1` — MP, MT, приманки | 7 560 | 1 | 100% | 1e-8 |
-| `logic2` — цепочка из двух правил | 16 800 | 2 | 100% | 1e-8 |
+| `logic1` (MP, MT, distractors) | 7,560 | 1 | 100% | 1e-8 |
+| `logic2` (chain of two rules) | 16,800 | 2 | 100% | 1e-8 |
 
-Найдено градиентом, не задано руками:
+The structure is found by gradient, not hand-coded:
 
-```
+```text
 logic1:  n0 = BIND(rule, fact)
 logic2:  n0 = BIND(rule1, fact);  n1 = BIND(n0, rule2)
 ```
 
-## Демо «Сократ»
+## Socrates demo
 
-```
+The Python CLI prints Russian labels; the transcript is reproduced verbatim.
+
+```text
 MP           уверенность 1.000   ожидалось 1.00   ok
 MP 0.9×0.9   уверенность 0.810   ожидалось 0.81   ok
 MT           уверенность 0.800   ожидалось 0.80   ok
@@ -47,27 +44,25 @@ MT           уверенность 0.800   ожидалось 0.80   ok
 грек → человек → собака:   0.000  (ожидалось 0.000)
 ```
 
-## Вывод
+## Findings
 
-`BIND(rule, fact)` — это Modus Ponens, записанный в алгебре Адамара. Уверенность
-проходит через структуру линейно, ошибка 1e-8. Один и тот же граф обслуживает
-одно- и двухшаговый вывод: короткая цепь подаётся нейтральным правилом.
+`BIND(rule, fact)` is Modus Ponens written in Hadamard algebra. Confidence passes through the structure linearly, with an error of 1e-8. The same graph serves one-step and two-step inference: the short chain is fed a neutral rule.
 
-Работает потому, что у вывода есть частичный сигнал: узел, связавший два
-концепта из трёх, уже получает оценку лучше случайной. У промежуточного переноса
-в `add8` такой заслуги нет.
+This works because the inference has a partial signal: a node that has bound two of the three concepts already scores better than random. The intermediate carry in `add8` has no such credit.
 
-Границы: 15 понятий и 6 каналов — модель, а не язык. Кванторов, переменных
-и областей действия здесь нет.
+Limits: 15 concepts and 6 channels are a model, not a language. There are no quantifiers, variables or scopes here.
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `src/python/diffgraph/concept.py` | кодбук Адамара, алгебра, таблицы `logic1`/`logic2` |
-| `src/python/diffgraph/csgraph.py` | дифференцируемый концепт-граф (векторные узлы) |
-| `src/python/diffgraph/cstrain.py` | обучение, curriculum, добивка |
-| `src/python/diffgraph/csexport.py` | дискретный граф, NumPy-исполнение, JSON |
-| `src/python/diffgraph/concept_cli.py` | CLI и демо «Сократ» |
-| `src/cpp/graph_evolve.cpp` | `BIND/BLEND/NEG/GATE`, `executeConceptInto` |
-| `results/concept_space.json` | сводка обучения |
+The engine entry and flag parsing are in **src/cpp/main.cpp** and **src/cpp/options.h**. The executable is still **src/cpp/graph_evolve.exe**, all CLI flags are unchanged, and C++ console output is now in English.
+
+- **src/python/diffgraph/concept.py**: Hadamard codebook, algebra, `logic1` and `logic2` tables.
+- **src/python/diffgraph/csgraph.py**: differentiable concept graph (vector nodes).
+- **src/python/diffgraph/cstrain.py**: training, curriculum, refinement.
+- **src/python/diffgraph/csexport.py**: discrete graph, NumPy execution, JSON.
+- **src/python/diffgraph/concept_cli.py**: CLI and the `--demo` Socrates example.
+- **src/cpp/graph.h** and **src/cpp/graph.cpp**: op set (`BIND`, `BLEND`, `NEG`, `GATE`), `executeConceptInto`.
+- **src/cpp/tasks.h** and **src/cpp/tasks.cpp**: truth tables, concept table.
+- **src/cpp/load.h** and **src/cpp/load.cpp**: loaded-graph evaluation and load mode.
+- **src/cpp/print.h** and **src/cpp/print.cpp**: console output.
+- **results/concept_space.json**: training summary.

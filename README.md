@@ -1,188 +1,217 @@
-# Графовое ядро (CPU-Native AI)
+# Graph core (CPU-native AI)
 
-Проект проверяет гипотезу: **интеллект — это структура вычислений, а не
-количество параметров.** Вместо плотных матриц, где каждый вес перемножается с
-каждым, строится разреженный граф элементарных целочисленных операций. Граф
-целиком живёт в кэше CPU: нет GPU, нет чтения гигабайтов весов из RAM на каждом
-шаге.
+The project tests one claim: reasoning structure can be represented as a sparse
+graph of elementary integer operations instead of a dense weight matrix. The graph
+is built, trained, and executed entirely on the CPU: no GPU, no gigabytes of
+weights read from RAM on every step.
 
-Проект прошёл десять этапов: от рукописного графа до семантических эмбеддингов,
-текстового входа через локальную языковую модель и генерации текста с
-рекуррентным состоянием. Каждый этап отвечает на один вопрос и заканчивается
-числом.
+Ten stages were completed, from a hand-written graph to semantic embeddings, text
+input through a local language model, and text generation with recurrent state.
+Each stage answers one question and ends with a measured number.
 
-## Результаты
+## Results by stage
 
-| Этап | Что проверялось | Главная цифра |
-|---|---|---|
-| 1. Рукописный граф | умножение 4×4 на графе из 55 узлов | **100%**, ~11.7 млн примеров/сек |
-| 2. Стандартизация | единая структура, независимые реализации, замеры | 2 движка (C++ и Python) |
-| 3. Дифференцируемый граф | топология из градиента | `parity4` **100%**, `add8` **4.41%** |
-| 4. Вероятностная логика | узлы на `[0,1]`, `float`-исполнитель | `maj4` **100%**; цена soft — 1.4–1.6× |
-| 5. Концепт-пространство | дедукция на векторах Адамара | MP/MT **100%** на 1 узле |
-| 6. Слова | 500 слов, развязывание роли | **100%** на 45 000 строках |
-| 7. Семантика | GloVe, 2000 слов, аналогии | факты **100%**, аналогии **90.74%** |
-| 8. Text-to-Concept | MiniLM → GloVe → кодбук, граф C++ | `queen`, `dog eat → meat`; аналогии **75.93%** |
-| 9. Graph-GPT | переходы 512×512, генерация в C++ | Top-1 **29.44%** против униграммы **1.79%** |
-| 10. Глубокое состояние | рекуррентность 512 × 6 слоёв, порядок 1 | пол в тексте **92.6%** против **57.8%** |
+- Stage 1, hand-written graph: 4×4 multiplication on a 55-node graph, 100%
+  accuracy at about 11.7 million examples per second.
+- Stage 2, standardization: one structure, independent implementations
+  (C++ and Python), reproducible measurements.
+- Stage 3, differentiable graph: topology chosen by gradient, `parity4` 100%,
+  `add8` 4.41%.
+- Stage 4, probabilistic logic: nodes on `[0,1]` and a `float` executor, `maj4`
+  100%; soft ops cost 1.4 to 1.6 times more time.
+- Stage 5, concept space: deduction on Hadamard vectors, modus ponens and modus
+  tollens at 100% with one compute node.
+- Stage 6, words: 500-word lexicon and role unbinding, 100% on 45000 rows.
+- Stage 7, semantics: GloVe, 2000 words, analogies; facts 100%, analogies 90.74%.
+- Stage 8, Text-to-Concept: MiniLM to GloVe to codebook, executed by the C++
+  graph; `queen` and `dog eat -> meat`, analogies 75.93%.
+- Stage 9, Graph-GPT: 512×512 transition matrices, generation in C++; top-1
+  29.44% against 1.79% for a unigram model.
+- Stage 10, deep state: recurrence over 512 × 6 layers, order 1; gender
+  consistency in generated text 92.6% against 57.8%.
 
-Что это значит по существу:
+What the numbers mean:
 
-* Структуру вывода можно **найти градиентом**, а не писать руками: `BIND(rule,
-  fact)` — результат обучения. Найдены Modus Ponens на 1 узле, цепочка правил на
-  2, развязывание роли на 1–2.
-* Граница метода найдена честно: схемы до 4 бит решаются, 8-битный сумматор — нет
-  (4.41% при случайном угадывании 0.2%). Нужна цепочка из восьми согласованных
-  переносов, а обучение двигает структуру по одной правке.
-* Алгебра связывания работает на настоящих эмбеддингах: при попарных косинусах до
-  0.99 развязывание выживает (100% на фактах). Смысл обязателен только для
-  аналогий: `A − B + C` даёт 90.74% на GloVe и **0%** на случайных векторах.
-* Стоимость определяется структурой, а не задачей: `add8` (53 узла) идёт со
-  скоростью умножения (55 узлов) — ~12 против ~11.7 млн/сек.
-* Текстовый вход не требует пересборки ядра: локальный MiniLM переводит слова в
-  те же 512-мерные векторы, а C++ исполняет тот же граф. `queen` и
-  `dog eat → meat` получены косинусным поиском, а не подстановкой.
-* Генерация укладывается в те же три операции: `tanh(e₁M₁ + e₂M₂ + b)M_out`
-  исполняется C++ за один проход, а «творчество» — это temperature при выборе
-  слова, а не отдельная сеть. Модель на 2.7 млн параметров предсказывает
-  следующее слово в 16 раз лучше униграммы, но остаётся моделью порядка 2, а не
+- Output structure can be found by gradient instead of being written by hand:
+  `BIND(rule, fact)` is a training result. Modus ponens was found with one
+  compute node, a two-rule chain with two, role unbinding with one or two.
+- The limit of the method is measured: schemes up to 4 bits are solved, an
+  8-bit adder is not (4.41% against 0.2% random guessing). Solving it needs
+  eight coordinated carries, while training moves the structure one edit at a
+  time.
+- Binding algebra works on real embeddings: with pairwise cosines up to 0.99,
+  unbinding still succeeds (100% on facts). Meaning is required only for
+  analogies: `A - B + C` gives 90.74% on GloVe and 0% on random vectors.
+- Cost follows structure, not task difficulty: `add8` (53 nodes) runs at the
+  speed of the 55-node multiplier, about 12 against 11.7 million examples per
+  second.
+- Text input needs no core changes: a local MiniLM maps words into the same
+  512-dimensional vectors, and C++ runs the same graph. `queen` and
+  `dog eat -> meat` come from cosine search, not from a lookup table.
+- Generation fits the same three operations: `tanh(e1*M1 + e2*M2 + b) * M_out`
+  runs in one C++ pass, and "creativity" is the temperature at sampling time,
+  not another network. The 2.7-million-parameter model predicts the next word 16
+  times better than a unigram model, but it remains an order-2 model, not an
   LLM.
-* **Долгая память важнее ширины окна.** Замена двух слов на состояние 512 × 6
-  слоёв стоит +2.03 пункта top-1 (27.41% против 29.44%), но поднимает
-  согласованность пола с 59% до 84% и держит персонажа на 100 предложениях:
-  92.6% местоимений против 57.8%. Цена шага — 1.81 мс против 0.90 мс, всё ещё
-  ~550 токенов/с на CPU.
+- Long memory matters more than window width. Replacing two words with a
+  512 × 6-layer state costs 2.03 points of top-1 (27.41% against 29.44%) but
+  raises gender consistency from 59% to 84% and keeps a character for 100
+  sentences: 92.6% of pronouns against 57.8%. A step costs 1.81 ms instead of
+  0.90 ms, still about 550 tokens per second on the CPU.
 
-## Быстрый старт
+## Quick start
 
-Нужны MSVC (или `g++` в `PATH`) и `.venv` с `torch`.
+Requirements: MSVC (or `g++` in `PATH`) and a `.venv` with `torch`.
 
 ```powershell
 cd src\cpp
-.\run.ps1 -Train       # parity4 + add2: обучение, сборка, проверка в C++
-.\run.ps1 -Graphs      # только исполнить готовые графы
+.\run.ps1 -Train       # parity4 + add2: train, build, verify in C++
+.\run.ps1 -Graphs      # run already trained graphs only
 ```
 
-Проверка умножения и замер скорости:
+Multiplication and timing:
 
 ```powershell
-.\run.ps1                    # 4×4, 1000 примеров
-.\run.ps1 --digits 9         # 9×9
-.\run.ps1 --json             # + results/graph_cpp_results.json
+.\run.ps1                    # 4x4, 1000 examples
+.\run.ps1 --digits 9         # 9x9
+.\run.ps1 --json             # also writes results/graph_cpp_results.json
 ```
 
-Остальные наборы:
+Other task sets:
 
 ```powershell
-.\run.ps1 -Structural   # add8 структурно (ripple-carry, 37 узлов)
-.\run.ps1 -Concepts    # логика на векторах Адамара
-.\run.ps1 -Words        # 500 слов, вопрос по роли
-.\run.ps1 -Semantic     # GloVe, 2000 слов, аналогии
+.\run.ps1 -Structural   # add8 built structurally (ripple carry)
+.\run.ps1 -Concepts     # logic on Hadamard concept vectors
+.\run.ps1 -Words        # 500 words, question by role
+.\run.ps1 -Semantic     # GloVe, 2000 words, analogies
 ```
 
 ### Text-to-Concept
 
-Локальная `all-MiniLM-L6-v2` уже лежит в `models/minilm/`; интернет не нужен.
+The local `all-MiniLM-L6-v2` model is already in `models/minilm/`; no network
+access is needed.
 
 ```powershell
 .\.venv\Scripts\python.exe cli.py "king - man + woman"   # queen
 .\.venv\Scripts\python.exe cli.py "dog eat"              # meat
-.\.venv\Scripts\python.exe cli.py --demo                 # оба демо + время
-.\.venv\Scripts\python.exe cli.py --bench --repeat 8     # нейросеть vs граф
+.\.venv\Scripts\python.exe cli.py --demo                 # both demos plus timing
+.\.venv\Scripts\python.exe cli.py --bench --repeat 4     # network vs graph
 ```
 
-Если артефактов перевода ещё нет, они обучаются один раз автоматически
-(≈ 2.5 с): `results/translate/minilm_to_glove100.npz` и `relation_ops.npz`.
-Можно запускать и просто `python cli.py ...`: если в системном Python нет torch,
-обёртка один раз перезапустит себя через `.venv`.
-Подробный разбор — [docs/text_to_concept.md](docs/text_to_concept.md).
+If the translation artifacts are missing they are trained once, in about 2.5
+seconds: `results/translate/minilm_to_glove100.npz` and `relation_ops.npz`.
+The plain `python cli.py ...` form also works: when the system interpreter has
+no torch, the wrapper restarts itself through `.venv`.
+Details: [docs/text_to_concept.md](docs/text_to_concept.md).
 
 ### Graph-GPT
 
-Готовые графы лежат в `results/graphs/`: `graphgpt.json` — модель порядка 2
-(этап 9), `graphgpt-deep.json` — состояние 512 × 6 слоёв (этап 10). Обучение не
-нужно, если артефакты уже собраны.
+Ready graphs live in `results/graphs/`: `graphgpt.json` is the order-2 model
+(stage 9), `graphgpt-deep.json` is the 512 × 6-layer state model (stage 10). No
+training is required when the artifacts already exist.
 
 ```powershell
-# 20 слов, как в задании; --generate понимает оба графа
+# 20 tokens with the deep graph
 .\src\cpp\graph_evolve.exe --generate results\graphs\graphgpt-deep.json `
     --prompt "once upon a time" --tokens 20 --temperature 0.8 --top-k 5
 
-# демо на 12 предложений (run.ps1 лежит в src/cpp)
+# 12-sentence demo (run.ps1 lives in src/cpp)
 .\src\cpp\run.ps1 -Generate --demo
 
-# 100 предложений с сохранением текста и метрик
+# 100 sentences with the text and metrics saved
 $env:PYTHONPATH = 'src\python'
 .\.venv\Scripts\python.exe -m diffgraph.graphgpt_cli demo --tokens 2600 `
     --sentences 100 --out results\graphgpt\demo-deep.json
 
-# переобучить: корпус 1.8 МБ, 10 эпох, ~50 мин на 6 ядрах
+# retrain: 1.8 MB corpus, 10 epochs, about 50 minutes on 6 cores
 .\.venv\Scripts\python.exe -m diffgraph.graphgpt_cli train --arch deep
 
-# метрики обеих моделей (top-1, perplexity, согласованность пола)
+# metrics for both models (top-1, perplexity, gender consistency)
 .\.venv\Scripts\python.exe -m diffgraph.graphgpt_cli eval --arch deep
 .\.venv\Scripts\python.exe -m diffgraph.graphgpt_cli eval --arch trans `
     --graph results\graphs\graphgpt.json
 
-# сверка Python и C++ токен в токен
+# compare Python and C++ token by token
 .\.venv\Scripts\python.exe -m diffgraph.graphgpt_cli check --tokens 32
 ```
 
-Корпус — английские сказки TinyStories, поэтому и prompt английский (`dog`, а
-не `Собака`). Temperature выбирает не только самое вероятное слово: `T=0.8`
-даёт живой текст, `T→0` — argmax. Подробный разбор, метрики и ограничения —
-[docs/deep_state.md](docs/deep_state.md) (этап 10) и
-[docs/graph_gpt.md](docs/graph_gpt.md) (этап 9).
+The corpus is English TinyStories, so prompts are English (`dog`, not `Собака`).
+Temperature does not just pick the most likely word: `T=0.8` gives varied text,
+`T->0` is argmax. Details and limits: [docs/deep_state.md](docs/deep_state.md)
+(stage 10) and [docs/graph_gpt.md](docs/graph_gpt.md) (stage 9).
 
-Для `run.ps1` код возврата `0` — только если все задачи решены на 100% и прошли
-сверку с независимой реализацией в C++.
+For `run.ps1`, exit code 0 requires every task at 100% and a successful check
+against the independent C++ implementation.
 
-## Что внутри
+## Layout
 
-| Путь | Содержимое |
-|---|---|
-| `src/cpp/graph_evolve.cpp` | ядро: модель графа, исполнители (`int`, `float`, векторный), сумматор, эволюция, `--query`, `--generate` |
-| `src/python/diffgraph/` | обучение топологии (PyTorch), концепт-графы, словарь, GloVe, MiniLM, Text-to-Concept, Graph-GPT |
-| `src/python/diffgraph/graphgpt.py` | кодбук, матрицы переходов, обучение и экспорт Graph-GPT |
-| `src/python/diffgraph/statelm.py` | рекуррентное состояние, BPTT, метрика пола |
-| `cli.py` | корневой вход Text-to-Concept |
-| `data/graphgpt/corpus.txt` | корпус TinyStories (1.8 МБ) |
-| `results/graphs/` | обученные графы + спецификация таблиц для C++ |
-| `results/graphgpt/` | кодбук 3693×512, матрицы, bias, метрики, демо-тексты |
-| `results/graphgpt/deep/` | то же для этапа 10: 13 матриц 512×512 + 6 bias |
-| `results/translate/` | веса линейного слоя, операторы отношений, замер скорости |
-| `results/*.json` | машинночитаемые результаты |
-| `docs/` | разбор каждого этапа |
+- `src/cpp/main.cpp`: argument parsing, demo defaults, mode dispatch.
+- `src/cpp/options.h`: the `Options` struct shared by all modes.
+- `src/cpp/graph.h`: node and graph model, op table, executors (`int`, `float`,
+  `float[width]`).
+- `src/cpp/graph.cpp`: structural multiply graph, dataset, benchmark, cascade
+  analysis.
+- `src/cpp/evolve.cpp`: random start, mutation, crossover, fitness, selection.
+- `src/cpp/tasks.h`, `src/cpp/tasks.cpp`: reference truth tables and concept
+  deduction tables.
+- `src/cpp/words.cpp`: word and semantic codebooks, row generators, cosine
+  retrieval.
+- `src/cpp/load.cpp`: `--load` mode, one graph at a time.
+- `src/cpp/json.cpp`: JSON parser, diffgraph loading, result writers.
+- `src/cpp/query.cpp`: `--query` mode, vectors to word.
+- `src/cpp/generate.cpp`: `--generate` mode, Graph-GPT sampling.
+- `src/cpp/bench.cpp`: default multiply mode.
+- `src/cpp/print.cpp`: every console line; the only file that includes
+  `<iostream>`.
+- `src/python/diffgraph/`: topology training (PyTorch), concept graphs,
+  lexicon, GloVe, MiniLM, Text-to-Concept, Graph-GPT.
+- `src/python/diffgraph/graphgpt.py`: codebook, transition matrices, training
+  and export for Graph-GPT.
+- `src/python/diffgraph/statelm.py`: recurrent state, BPTT, gender metric.
+- `cli.py`: Text-to-Concept entry point at the repository root.
+- `data/graphgpt/corpus.txt`: TinyStories corpus (1.8 MB).
+- `results/graphs/`: trained graphs plus table specifications for C++.
+- `results/graphgpt/`: 3693×512 codebook, matrices, biases, metrics, demo text.
+- `results/graphgpt/deep/`: the same for stage 10, 13 matrices 512×512 and 6
+  biases.
+- `results/translate/`: linear layer weights, relation operators, timing.
+- `results/*.json`: machine-readable results.
+- `docs/`: one page per stage.
 
-Ключевое свойство формата: граф в JSON самодостаточен. C++ не читает ответы и не
-зовёт Python — он строит таблицу заново по спецификации и выносит вердикт.
+The graph JSON is self-contained. C++ never reads the stored answers and never
+calls Python: it rebuilds the table from the specification and issues its own
+verdict.
 
-## Что было исправлено
+## The bug that was fixed
 
-Python-версия умножения считала перенос, но не подключала его: узлы `DIV10`
-создавались после сборки сумм колонок. Ошибка была в 2000 из 2000 примеров.
-Исправлено явной передачей `carry_k` в колонку `k+1` — перенос хранится как
-целое число, а не цифра.
+The Python multiplication version computed the carry but did not connect it:
+`DIV10` nodes were created after the column sums had been assembled. The error
+affected 2000 of 2000 examples. The fix passes `carry_k` explicitly into column
+`k+1`, with the carry stored as an integer rather than a digit.
 
-## Ограничения
+## Limits
 
-* Векторы этапа 6 псевдослучайны: смысла в них нет.
-* Ответ обязан быть одним из слов словаря (500 или 2000), открытого словаря нет.
-* Text-to-Concept принимает английские слова: MiniLM англоязычная, а кодбук —
-  те же 2000 слов. Новое слово получает вектор, но ответ всё равно из словаря.
-* Линейный слой MiniLM → GloVe теряет часть отношений: 75.93% аналогий против
-  90.74% на «родном» GloVe. Это измеренная цена перевода между пространствами.
-* Поиск по лексикону линейный и занимает 99.6–99.9% времени исполнения.
-* Строгая транзитивность и правила с переменными не выражаются в текущей схеме.
-* Сравнение с 3B-моделью по «примеров/сек» условно: задачи разные.
-* Graph-GPT — не LLM: нет attention и плана рассказа. Этап 9 не удерживал даже
-  пол персонажа (59% pair-accuracy, «lily … he» в третьем предложении); этап 10
-  с состоянием 512 × 6 слоёв доводит это до 84% и 92.6% в демо на 100
-  предложений, но сюжет всё равно теряется, а ошибка в каждом третьем слове
-  остаётся.
-* Graph-GPT обучен на английском корпусе: prompt должен быть английским
-  (`dog`), русского кодбука нет.
+- Stage 6 vectors are pseudo-random: they carry no meaning.
+- The answer must be one of the lexicon words (500 or 2000); there is no open
+  vocabulary.
+- Text-to-Concept accepts English words: MiniLM is English and the codebook holds
+  the same 2000 words. A new word gets a vector, but the answer is still chosen
+  from the lexicon.
+- The MiniLM to GloVe linear layer loses part of the relations: 75.93% of
+  analogies against 90.74% on native GloVe. That is the measured cost of moving
+  between spaces.
+- Lexicon search is linear and takes 99.6 to 99.9% of execution time.
+- Strict transitivity and rules with variables cannot be expressed in the
+  current scheme.
+- The comparison with a 3B transformer in examples per second is conditional:
+  the tasks differ.
+- Graph-GPT is not an LLM: no attention, no story plan. Stage 9 did not hold even
+  a character's gender (59% pair accuracy); stage 10 with a 512 × 6-layer state
+  raises this to 84% and 92.6% in the 100-sentence demo, but the plot is still
+  lost and roughly every third word is wrong.
+- Graph-GPT was trained on an English corpus, so prompts must be English; there
+  is no Russian codebook.
 
-## Лицензия
+## License
 
-См. [LICENSE](LICENSE).
+See [LICENSE](LICENSE).

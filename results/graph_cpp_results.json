@@ -16,13 +16,13 @@
   "correct_digits": 8000,
   "total_digits": 8000,
   "correct_whole_examples": 1000,
-  "seconds": 0.250007,
-  "repeats": 2963,
-  "examples_per_sec": 11851687.115460,
+  "seconds": 0.250076,
+  "repeats": 3221,
+  "examples_per_sec": 12880094.755270,
   "cascade": {
     "max_column_sum": 234,
     "max_carry": 23,
     "overflow_carry_zero": true
   },
-  "timestamp": "2026-11-15T19:14:13"
+  "timestamp": "2026-12-14T22:59:09"
 }

@@ -1,132 +1,86 @@
-# Глубокое состояние: линейная рекуррентность вместо двух слов (этап 10)
+# Deep state: linear recurrence instead of two words (stage 10)
 
-**Цель:** убрать главное ограничение этапа 9 — модель смотрела ровно на два
-предыдущих слова. Здесь у графа появляется **скрытое состояние**: вектор
-размером 512, который обновляется на каждом слове и переносит всю историю.
+Stage 10 removes the main limitation of stage 9: the model looked at exactly two previous words. The graph now has a hidden state, a 512-wide vector that updates on every word and carries the whole history.
 
-Это не attention и не MCTS. Это линейная рекуррентность (как в Mamba/RWKV):
-один шаг — аффинное преобразование состояния плюс вход, глубина — 6 слоёв.
-Предыдущий этап ([`graph_gpt.md`](graph_gpt.md)) остаётся базой для сравнения:
-его граф и цифры никуда не делись.
+This is not attention and not MCTS. It is a linear state-space recurrence of the kind used in Mamba and RWKV: one step is an affine transformation of the state plus the input, and the graph has 6 state layers. Stage 9 ([`graph_gpt.md`](graph_gpt.md)) remains the baseline for comparison: its graph and numbers are still available.
 
-## Что именно считается
+## What is computed
 
 ```text
-u        = e[word]                            # вектор слова из кодбука 3693 × 512
-для l = 1..6:
-    s_l  = s_l @ A_l + u @ B_l + b_l          # A_l, B_l: 512 × 512, обучаемые
-    u    = u + tanh(s_l)                      # остаточный поток в следующий слой
-z        = u @ M_out                          # 512 × 512
-p(next)  = softmax(scale · cos(z, E[word]))   # как на этапе 9
+u        = e[word]                           # word vector from the 3693 × 512 codebook
+for l = 1..6:
+    s_l  = s_l @ A_l + u @ B_l + b_l         # A_l, B_l: 512 × 512, trainable
+    u    = u + tanh(s_l)                     # residual stream into the next layer
+z        = u @ M_out                         # 512 × 512
+p(next)  = softmax(scale · cos(z, E[word]))  # same as stage 9
 ```
 
-Порядок входа — 1: подаётся только текущее слово. Всё остальное модель обязана
-помнить сама, иначе выигрыш нельзя было бы отличить от подглядывания. Именно
-поэтому top-1 не главный показатель этого этапа — главный показывает
-согласованность на длинной дистанции (см. «Результаты»).
+The input order is 1: only the current word is fed. Everything else the model has to remember itself; otherwise the gain could not be distinguished from access to the target word. For this reason top-1 is not the main metric of this stage. The main metric measures consistency over a long distance (see Results).
 
-`A` — обучаемая матрица, но не свободная: в обучении она параметризована как
-диагональ `sigmoid(a)` (затухание по каналам, старт 0.98). Это не упрощение
-ради скорости, а условие устойчивости: первая версия с плотной свободной `A`
-на 160 шагах BPTT набрала спектральный радиус > 1, состояние ушло в
-бесконечность и val-perplexity стала `nan`. Так же устроены Mamba
-(диагональная `A`) и RWKV (затухание). В граф всё равно экспортируется плотная
-матрица 512 × 512 — на шаге исполняется полное `MAT`, стоимость та же, что
-просилась в задании.
+`A` is a trainable matrix, but not a free one: during training it is parameterized as the diagonal `sigmoid(a)` (per-channel decay, initial value 0.98). This is not a speed shortcut but a stability condition: the first version with a dense free `A` at 160 BPTT steps reached a spectral radius > 1, the state went to infinity, and val perplexity became `nan`. Mamba (diagonal `A`) and RWKV (decay) use the same construction. The graph still exports a dense 512 × 512 matrix, so each step performs a full `MAT` at the cost requested in the task.
 
-Почему 6 слоёв: глубина — единственный способ, которым состояние может
-переписать себя между двумя словами. 6 — верхняя граница запрошенного
-диапазона 4–6; стоимость шага при этом `2·6+1 = 13` матричных умножений.
+Why 6 layers: depth is the only way the state can rewrite itself between two words. 6 is the upper bound of the requested range 4 to 6; the step cost is `2·6+1 = 13` matrix multiplications.
 
-Сколько это стоит: 13 × 512² = **3.4 млн MAC на токен** против 3 × 512² =
-0.79 млн у этапа 9, то есть ровно в 4.3 раза больше арифметики за токен.
+Cost: 13 × 512² = 3.4 million MAC per token versus 3 × 512² = 0.79 million at stage 9, exactly 4.3 times more arithmetic per token.
 
-## Граф в C++
+## Graph in C++
 
 ```text
-вход 0: слово t ─┬─ MAT(B_1) ─┐
-                 │            ├─ PLUS ─ BIAS(b_1) ─ TANH ─┬─ PLUS(слово t) ─ вход слоя 2
-вход 1: s_1 ─────┴─ MAT(A_1) ─┘                           └─→ выход 1: новое s_1
-...                                                        (слои 2..6 — то же)
-выход слоя 6 ── MAT(M_out) ─→ выход 0: z
+input 0: word t ── MAT(B_1) ─┐
+                             ├─ PLUS ─ BIAS(b_1) ─ TANH ─┬─ PLUS(word t) ─ input to layer 2
+input 1: s_1 ──── MAT(A_1) ──┘                           └─→ output 1: new s_1
+...
+output of layer 6 ── MAT(M_out) ─→ output 0: z
 ```
 
-Узлов: 44 (7 входов + 6 × 6 операций + выход), матриц: 13, bias-векторов: 6.
-Граф статичен: на каждом слове исполняется один и тот же DAG, меняются только
-значения входов. Состояние (`s_1..s_6`) живёт в C++ между исполнениями, это и
-есть рекуррентность: `state_layers` в JSON говорит исполнителю, что входов
-`1 + L` и выходов столько же, первый выход — логиты, остальные — новые
-состояния.
+Layers 2 to 6 repeat the same pattern. Nodes: 44 (7 inputs + 6 × 6 operations + 1 output), matrices: 13, bias vectors: 6. The graph is static: the same DAG executes on every word, and only the input values change. The six state layers (`s_1..s_6`) live in C++ between executions, which is the recurrence: `state_layers` in the JSON tells the executor that there are `1 + L` inputs and the same number of outputs; the first output holds the logits and the rest are the new states.
 
-Старые графы исполняются как раньше: режим выбирается по полю `state_layers`
-(0 или отсутствие — прежняя модель порядка 2).
+Older graphs execute as before: the mode is selected by the `state_layers` field (0 or absent means the previous order-2 model).
 
-Промпт проходит через рекуррентность целиком: `prompt + генерация` — одна
-непрерывная история, а не «затравка из последних двух слов». Время прогрева
-печатается отдельно (`прогрев prompt: 4 слов, 5.9 мс`).
+The prompt passes through the recurrence as a whole: prompt plus generation is one continuous history, not a seed made of the last two words. Prompt warmup time is printed separately, for example `prompt warmup: 4 words, 5.9 ms`.
 
-## Обучение
+## Training
 
-| Параметр | Значение |
-|---|---|
-| Корпус | TinyStories, 2189 историй, 371 118 токенов |
-| Словарь | 3693 токена (`min_count=3`), покрытие 99.27% |
-| Окно BPTT | 160 токенов, первые 32 — прогрев состояния (маска в loss) |
-| Батч / эпохи | 16 / 10 |
-| Оптимизатор | AdamW, lr 3e-3 (косинус до 5%), wd 1e-4, clip 1.0 |
-| Параметры | 3 731 969 |
-| Время эпохи | ~300 с (6 ядер CPU, без GPU) |
+* Corpus: TinyStories, 2189 stories, 371,118 tokens.
+* Vocabulary: 3693 tokens (`min_count=3`), coverage 99.27%.
+* BPTT window: 160 tokens, the first 32 are state warmup (masked in loss).
+* Batch / epochs: 16 / 10.
+* Optimizer: AdamW, lr 3e-3 (cosine to 5%), wd 1e-4, clip 1.0.
+* Parameters: 3,731,969.
+* Epoch time: ~300 s (6 CPU cores, no GPU).
 
-Батч 16, а не 48: корпус фиксирует число токенов в эпохе, поэтому меньший батч
-даёт вчетверо больше шагов оптимизатора за то же время. Это была не мелочь:
-при батче 48 модель за три эпохи едва дошла до 10% top-1, и это выглядело как
-провал архитектуры, а оказалось нехваткой шагов.
+Batch 16, not 48: the corpus fixes the number of tokens per epoch, so a smaller batch gives three times as many optimizer steps in the same time. This matters: with batch 48 the model barely reached 10% top-1 after three epochs, which looked like an architecture failure but turned out to be a lack of steps.
 
-Лучшая эпоха сохраняется в `results/graphgpt/deep/model.pt` после каждой
-эпохи — прогон можно прервать без потери результата.
+The best epoch is saved to **results/graphgpt/deep/model.pt** after every epoch, so the run can be interrupted without losing the result.
 
-## Результаты
+## Results
 
-Обе модели обучены на одном корпусе и оценены на одних и тех же 109 отложенных
-историях. Как считается pair-accuracy, разобрано в первом пункте ниже.
+Both models were trained on the same corpus and evaluated on the same 109 held-out stories. Pair-accuracy is described in the first bullet below.
 
-| Метрика | Этап 9 (2 слова) | Этап 10 (состояние) |
+| Metric | Stage 9 (2 words) | Stage 10 (state) |
 |---|---|---|
-| Параметры | 2.68 млн | 3.73 млн |
-| Top-1 следующего слова (val) | **29.44%** | 27.41% |
-| Perplexity (val) | **37.16** | 50.43 |
-| Униграмма (для масштаба) | 1.79% | 1.76% |
-| Пол: pair-accuracy | 59.07% | **84.33%** |
-| Пол: пара после имени (n=598) | 61.37% | **78.76%** |
-| Пол: местоимение в argmax | 42.26% | **54.01%** |
-| Пол: верное местоимение в argmax | 25.77% | **46.75%** |
+| Parameters | 2.68M | 3.73M |
+| Top-1 next word (val) | 29.44% | 27.41% |
+| Perplexity (val) | 37.16 | 50.43 |
+| Unigram (for scale) | 1.79% | 1.76% |
+| Gender: pair-accuracy | 59.07% | 84.33% |
+| Gender: pair after a name (n=598) | 61.37% | 78.76% |
+| Gender: pronoun in argmax | 42.26% | 54.01% |
+| Gender: correct pronoun in argmax | 25.77% | 46.75% |
 
-Что это значит.
+Two results stand out.
 
-* **Согласованность выросла втрое.** Pair-accuracy — на каждой позиции, где
-  ответом должно быть местоимение, модель обязана оценить местоимение нужного
-  пола выше противоположного («she» выше «he» после «Lily»). Модель на двух
-  словах упирается в 59%: в окне нет имени, она выбирает местоимение по общей
-  частоте. Модель с состоянием даёт 84%. После имени (самый честный срез, 598
-  позиций) — 78.76% против 61.37%.
-* **Цена — предсказание следующего слова.** Top-1 упал на 2.03 пункта
-  (29.44 → 27.41), perplexity выросла с 37.16 до 50.43. У модели на двух словах
-  два входа по 512 чисел и 3 умножения матриц, у глубокой — один вход и 13
-  умножений, и ей нужно сначала научиться хранить само слово в состоянии.
-  Кривая на плато не вышла: 26.98% → 27.41% → 27.19% на 8–10-й эпохах при
-  lr 3e-3, то есть спад ещё можно отыграть. Очевидный следующий шаг — вторая
-  серия с меньшим lr через `--resume`; здесь этого нет, цифры выше — честный
-  результат одной серии из 10 эпох.
+* Gender consistency rose from 59.07% to 84.33%, a gain of 25 points. Pair-accuracy means that at every position where the answer should be a pronoun, the model must score the pronoun of the correct gender above the opposite one (`she` above `he` after `Lily`). The two-word model stops at 59%: the name is outside its window, so it chooses a pronoun by overall frequency. The state model reaches 84%. After a name (the cleanest slice, 598 positions) it reaches 78.76% versus 61.37%.
+* The cost appears in next-word prediction. Top-1 fell by 2.03 points (29.44 to 27.41), and perplexity rose from 37.16 to 50.43. The two-word model has two inputs of 512 numbers and 3 matrix multiplications; the deep model has one input and 13 multiplications, and it first has to learn to store the word itself in the state. The curve has not reached a plateau: 26.98%, 27.41%, 27.19% at epochs 8 to 10 with lr 3e-3, so the decline can still be recovered. The obvious next step is a second series with a lower lr through `--resume`; that is not included here, and the numbers above are the result of one 10-epoch series.
 
-## Демо: 100 предложений
+## Demo: 100 sentences
 
 ```powershell
 python -m diffgraph.graphgpt_cli demo --graph results\graphs\graphgpt-deep.json `
     --tokens 2600 --sentences 100 --seed 42 --out results\graphgpt\demo-deep.json
 ```
 
-C++ сгенерировал **1203 токена, 100 предложений** (seed 42, `T=0.9`, `top-k=8`,
-`repeat-penalty=1.15`). Начало:
+The C++ engine generated 1203 tokens in 100 sentences (seed 42, `T=0.9`, `top-k=8`, `repeat-penalty=1.15`). The opening:
 
 > Once upon a time decided it went to play on. When he was a long while, but he
 > decided to try it to be extra hard. He went up with the next day, and he went
@@ -139,87 +93,59 @@ C++ сгенерировал **1203 токена, 100 предложений** (
 > was still scared for help. His leg, he climbed up the tree and said. Then, the
 > top was so happy to help.
 
-| Демо (100 предложений) | Этап 9 | Этап 10 |
+| Demo (100 sentences) | Stage 9 | Stage 10 |
 |---|---|---|
-| Токенов | 1035 | 1203 |
-| Местоимений в тексте | 90 | 108 |
-| Согласованных с последним упоминанием | 57.8% | **92.6%** |
-| Переключений пола | 12 | 8 |
+| Tokens | 1035 | 1203 |
+| Pronouns in the text | 90 | 108 |
+| Agreeing with the last mention | 57.8% | 92.6% |
+| Gender switches | 12 | 8 |
 
-Разница видна на третьем предложении. Модель на двух словах:
+The difference is visible in the third sentence. The two-word model:
 
-> Once upon a time there was a little girl named lily. **She** was so excited.
-> **He** asked his mom and dad said, I have a new toy.
+> Once upon a time there was a little girl named lily. *She* was so excited.
+> *He* asked his mom and dad said, I have a new toy.
 
-Модель с состоянием держит персонажа: Том остаётся «he» на протяжении сотни
-предложений, включая диалоги и смену сцены. Её ошибки другого рода — не
-потеря персонажа, а грамматика и удержание сюжета: «Don't worry, I can help
-me?», повторяющиеся «They had a big day».
+The state model keeps the character: Tom remains `he` for a hundred sentences, including dialogue and scene changes. Its errors are of another kind: not losing the character but grammar and plot retention, such as "Don't worry, I can help me?" and repeated "They had a big day".
 
-Оставшиеся 7.4% расхождений в демо — это в основном появление нового персонажа
-(«the bird ... she», «mom ... he»), где у модели нет единственно верного
-ответа; полный список переключений лежит в
-`results/graphgpt/eval-deep.json` (`demo.flips`).
+The remaining 7.4% of disagreements in the demo are mostly new characters appearing ("the bird ... she", "mom ... he"), where the model has no single correct answer. The full list of switches is in **results/graphgpt/eval-deep.json** (`demo.flips`).
 
-## Скорость
+## Speed
 
-Один и тот же бинарник, одна машина (i5-11400H, 6 потоков), 500 токенов, два
-прогона (расхождение <1%). «Граф» — исполнение DAG на токен, «Поиск» — косинус
-по 3693 словам кодбука.
+Same binary, one machine (i5-11400H, 6 threads), 500 tokens, two runs (difference < 1%). "Graph" is DAG execution per token; "search" is cosine over the 3693 codebook words.
 
-| Модель | Граф | Поиск | Итого на токен |
+| Model | Graph | Search | Total per token |
 |---|---|---|---|
-| Этап 9 (3 матрицы) | 248 µs | 655 µs | **0.90 мс** |
-| Этап 10 (13 матриц) | 1151 µs | 661 µs | **1.81 мс** |
+| Stage 9 (3 matrices) | 248 µs | 655 µs | 0.90 ms |
+| Stage 10 (13 matrices) | 1151 µs | 661 µs | 1.81 ms |
 
-Задание ожидало падение с 1 мс до 2–3 мс. Вышло 1.81 мс: граф подорожал ровно
-в 4.6 раза (13 матриц против 3, как и предсказывает арифметика), но поиск по
-кодбуку — общий для обеих моделей и занимает 36% шага, поэтому суммарно
-получилось 2.0×, а не 4.6×. Это ~550 токенов/с на шести ядрах CPU.
+The task expected the step time to rise from 1 ms into the 2 to 3 ms range. The result is 1.81 ms: the graph became exactly 4.6 times more expensive (13 matrices versus 3, as the arithmetic predicts), but codebook search is shared by both models and takes 36% of the step, so the total is 2.0× rather than 4.6×. That is about 550 tokens/s on six CPU cores.
 
-Между шагами состояние переносится `memcpy` по 512 чисел на слой: 12 копий по
-2 КБ на токен, меньше 1% времени шага. Буферы выделяются один раз на весь
-прогон, аллокаций в цикле генерации нет.
+Between steps the state is carried with `memcpy` over 512 numbers per layer: 12 copies of 2 KB per token, less than 1% of step time. Buffers are allocated once for the whole run; there are no allocations in the generation loop.
 
-## Честно об ограничениях
+## Limitations
 
-* **Это всё ещё не LLM.** Нет attention, нет плана рассказа, нет диалога.
-  Модель предсказывает слово по 512-мерному состоянию — и на длинном тексте
-  видно, что сюжет она не держит, хотя пол персонажа держит.
-* **Top-1 и perplexity хуже, чем у этапа 9** (27.41% / 50.43 против 29.44% /
-  37.16). Обмен сознательный: +25 пунктов pair-accuracy за −2 пункта top-1.
-  Догнать и перегнать по top-1 можно большим числом эпох — это ~5 минут CPU за
-  эпоху, но не бесплатно.
-* **Диагональная `A`.** Плотная `A` на 160 шагах BPTT неустойчива (наблюдался
-  `nan`). В графе матрица плотная, но по значению — диагональ: 512 × 512
-  чисел, из которых ненулевых 512. Плата за это — 512² умножений на токен,
-  которые математически можно было бы свести к 512.
-* **Память состояния ограничена затуханием.** При `A ≈ 0.98` эффективная
-  память ~50 токенов; на 1200 токенах демо видно, что дальние детали теряются.
-  Лечится не глубиной, а входной селективностью (как в Mamba) — это
-  следующий этап, здесь её нет.
-* **Только английский.** Корпус TinyStories английский, русского кодбука нет.
-* **Валидация иначе, чем на этапе 9.** Здесь perplexity считается по всей
-  истории с нулевого состояния (до 1200 токенов), а не по окну из двух слов;
-  цифры 37.16 и 50.43 сопоставимы как «насколько уверенно модель предсказывает
-  следующий токен», но это не одна и та же задача.
-* **Скорость обучения.** ~50 минут на 10 эпох против ~2 минут у этапа 9:
-  глубокий шаг — это 13 матричных умножений × 160 шагов по времени, и на CPU
-  маленькие матрицы упираются в запуск, а не в арифметику.
+* This is still not an LLM. There is no attention, no story plan, no dialogue. The model predicts a word from a 512-dimensional state, and on long text it does not hold the plot, although it does hold the character's gender.
+* Top-1 and perplexity are worse than at stage 9 (27.41% / 50.43 versus 29.44% / 37.16). The trade is deliberate: +25 points of pair-accuracy at a cost of 2 points of top-1. Top-1 can be recovered and surpassed with more epochs, at about 5 minutes of CPU per epoch, but that is not free.
+* Diagonal `A`. A dense `A` is unstable at 160 BPTT steps (`nan` was observed). The matrix in the graph is dense, but by value it is diagonal: 512 × 512 numbers, 512 of them nonzero. The cost is 512² multiplications per token, which mathematically could be reduced to 512.
+* State memory is limited by decay. At `A ≈ 0.98` the effective memory is about 50 tokens; on the 1200-token demo, distant details are lost. The fix is input selectivity (as in Mamba), not depth. That is the next stage and is not present here.
+* English only. The TinyStories corpus is English, and there is no Russian codebook.
+* Validation differs from stage 9. Here perplexity is computed over the whole story from a zero state (up to 1200 tokens), not over a two-word window. The numbers 37.16 and 50.43 are comparable as "how confidently the model predicts the next token", but they are not the same task.
+* Training speed. About 50 minutes for 10 epochs versus about 2 minutes at stage 9: a deep step is 13 matrix multiplications × 160 time steps, and on CPU small matrices are bound by launch overhead, not arithmetic.
 
-## Файлы
+## Files
 
-| Файл | Роль |
-|---|---|
-| `src/python/diffgraph/statelm.py` | рекуррентная модель, BPTT, экспорт, метрика пола |
-| `src/python/diffgraph/graphgpt_cli.py` | `train` / `eval` / `check` / `demo` |
-| `src/cpp/graph_evolve.cpp` | состояние между шагами, `state_layers`, `--ignore-eos` |
-| `results/graphgpt/deep/model.pt` | веса (лучшая эпоха) |
-| `results/graphgpt/deep/codebook-w512.f32` | кодбук 3693×512 |
-| `results/graphgpt/deep/a-{1..6}-w512.f32` | матрицы затухания `A_l` |
-| `results/graphgpt/deep/b-{1..6}-w512.f32` | матрицы входа `B_l` |
-| `results/graphgpt/deep/output-w512.f32` | выходная проекция |
-| `results/graphgpt/deep/bias-{1..6}-w512.f32` | bias слоёв |
-| `results/graphs/graphgpt-deep.json` | граф для C++ (`state_layers: 6`) |
-| `results/graphgpt/eval-{deep,trans}.json` | метрики обеих моделей + демо |
-| `results/graphgpt/demo-{deep,trans}.json` | тексты на 100 предложений |
+* **src/python/diffgraph/statelm.py**: recurrent model, BPTT, export, gender metric.
+* **src/python/diffgraph/graphgpt_cli.py**: `train`, `eval`, `check`, `demo`.
+* **src/cpp/generate.h**, **src/cpp/generate.cpp**: generation loop, state carry between steps, prompt warmup, `--ignore-eos`.
+* **src/cpp/graph.h**, **src/cpp/graph.cpp**: DAG execution, `state_layers` inputs and outputs.
+* **src/cpp/json.h**, **src/cpp/json.cpp**: graph loading, including `state_layers`.
+* **src/cpp/main.cpp**: entry point and argument parsing.
+* **results/graphgpt/deep/model.pt**: weights (best epoch).
+* **results/graphgpt/deep/codebook-w512.f32**: codebook 3693×512.
+* **results/graphgpt/deep/a-{1..6}-w512.f32**: decay matrices `A_l`.
+* **results/graphgpt/deep/b-{1..6}-w512.f32**: input matrices `B_l`.
+* **results/graphgpt/deep/output-w512.f32**: output projection.
+* **results/graphgpt/deep/bias-{1..6}-w512.f32**: layer biases.
+* **results/graphs/graphgpt-deep.json**: graph for C++ (`state_layers: 6`).
+* **results/graphgpt/eval-{deep,trans}.json**: metrics for both models plus demo.
+* **results/graphgpt/demo-{deep,trans}.json**: 100-sentence texts.
