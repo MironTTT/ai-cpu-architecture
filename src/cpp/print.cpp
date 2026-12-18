@@ -230,6 +230,7 @@ void printHelp() {
     opt("--repeat-penalty P", "penalty for a word repeated in the last 8 tokens (1.12)");
     opt("--ignore-eos", "do not let the model end the story: <eos> is excluded from");
     cont("the candidates (needed for a long demo)");
+    opt("--scalar", "force scalar int8 kernels instead of AVX2 (fallback path)");
     opt("--out FILE", "write the text and statistics to JSON");
     opt("--demo", "long demonstration: 600 tokens, 12 sentences");
     opt("--help", "this help");
@@ -947,6 +948,7 @@ void printQueryReport(const QueryReport& r) {
 
 void printGenerateReport(const GenerateReport& r) {
     console::field("graph", r.graphPath.empty() ? "-" : r.graphPath);
+    if (!r.backend.empty()) console::field("engine", r.backend);
     console::field("nodes", r.nodes);
     console::field("matrices", std::to_string(r.matrices) + " × " + std::to_string(r.width) +
                                  "×" + std::to_string(r.width));

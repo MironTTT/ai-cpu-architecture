@@ -174,9 +174,14 @@ def _identifiers(text: str) -> set[str]:
     return set(IDENT_RE.findall(sanitize(text)))
 
 
-def dependency_closure(parsed: ParseResult, target_name: str) -> dict:
-    """Transitive user-defined types/functions used by the target function."""
-    target = parsed.find_function(target_name)
+def dependency_closure(parsed: ParseResult, target_name: str, kind: str = "function") -> dict:
+    """Transitive user-defined types/functions used by a function or type."""
+    if kind == "type":
+        target = parsed.find_type(target_name)
+    elif kind == "function":
+        target = parsed.find_function(target_name)
+    else:
+        raise ValueError(f"unknown definition kind: {kind}")
     types = parsed.types
     funcs = parsed.functions
     type_names = set(types)
@@ -194,7 +199,7 @@ def dependency_closure(parsed: ParseResult, target_name: str) -> dict:
                 selected[key] = types[name]
                 queue.append(types[name])
         for name in sorted(ids & func_names):
-            if name == current.name:
+            if current.kind == "function" and name == current.name:
                 continue
             key = ("function", name)
             if key not in selected:
@@ -202,8 +207,10 @@ def dependency_closure(parsed: ParseResult, target_name: str) -> dict:
                 queue.append(funcs[name])
 
     direct_ids = _identifiers(target.text)
-    direct_types = sorted(direct_ids & type_names)
-    direct_funcs = sorted((direct_ids & func_names) - {target_name})
+    skip_type = {target_name} if kind == "type" else set()
+    skip_func = {target_name} if kind == "function" else set()
+    direct_types = sorted((direct_ids & type_names) - skip_type)
+    direct_funcs = sorted((direct_ids & func_names) - skip_func)
     externals = sorted(set(re.findall(r"std::[A-Za-z_]\w*", target.text)))
     for token in ("int8_t", "uint8_t", "int32_t", "int64_t", "uint64_t",
                   "size_t", "uint32_t", "int16_t", "uint16_t", "float", "double"):
@@ -234,5 +241,5 @@ def build_smart_context(parsed: ParseResult, closure: dict) -> str:
             continue
         label = "used type" if d.kind == "type" else "used function"
         parts.append(f"// {label}: {d.name}\n{d.text}")
-    parts.append(f"// target function: {target.name}\n{target.text}")
+    parts.append(f"// target {target.kind}: {target.name}\n{target.text}")
     return "\n\n".join(parts) + "\n"

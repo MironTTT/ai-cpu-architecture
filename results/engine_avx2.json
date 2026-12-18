@@ -1,0 +1,32 @@
+{
+  "model": "results/graphs/graphgpt-deep.json",
+  "prompt": "once upon a time",
+  "tokens": 532,
+  "warmup_parity_tokens": 32,
+  "fast": {
+    "backend": "int8-avx2",
+    "timing_us_per_token": {
+      "graph": 117.776504,
+      "search": 118.530075
+    },
+    "tokens_per_sec": 4231.8
+  },
+  "scalar": {
+    "backend": "int8-scalar",
+    "timing_us_per_token": {
+      "graph": 654.741165,
+      "search": 669.245865
+    },
+    "tokens_per_sec": 755.3
+  },
+  "cachebench_i8_avx2": {
+    "median_ms": 0.2271,
+    "tokens_per_sec": 4402.4,
+    "weight_bytes": 3794280
+  },
+  "parity": {
+    "avx2_vs_cachebench_positions": 500,
+    "avx2_vs_cachebench_mismatches": 0,
+    "scalar_vs_avx2_sequence_equal": true
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "label": "execute-log",
+  "file": "src\\cpp\\graph.h",
+  "task": "\u0414\u043e\u0431\u0430\u0432\u044c \u0432 \u043d\u0430\u0447\u0430\u043b\u043e \u0444\u0443\u043d\u043a\u0446\u0438\u0438 execute \u043b\u043e\u0433\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u0432 stderr: \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0443\u0437\u043b\u043e\u0432 \u0433\u0440\u0430\u0444\u0430 \u0438 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0432\u0445\u043e\u0434\u043e\u0432. \u041f\u0435\u0440\u0432\u043e\u0439 \u0438\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u0435\u0439 \u0442\u0435\u043b\u0430 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0441\u0442\u0440\u043e\u043a\u0430 \u0432\u0438\u0434\u0430 std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" << g.inputs.size() << \"\\n\";",
+  "target": {
+    "name": "execute",
+    "kind": "function",
+    "lines": [
+      564,
+      569
+    ]
+  },
+  "file_bytes": 24545,
+  "file_lines": 644,
+  "context_bytes": 9355,
+  "context_lines": 271,
+  "direct_user_types": [
+    "Graph"
+  ],
+  "direct_user_functions": [
+    "executeInto"
+  ],
+  "included_types": [
+    "Graph",
+    "Node",
+    "Op"
+  ],
+  "included_functions": [
+    "arityOf",
+    "execute",
+    "executeInto"
+  ],
+  "external_symbols": [
+    "int32_t",
+    "std::vector"
+  ],
+  "prompt_bytes": 10724,
+  "prompt_chars": 10614,
+  "seconds": 42.04658879999988,
+  "response_chars": 430,
+  "prompt_tokens": 3080,
+  "completion_tokens": 123,
+  "response": "```cpp\n#include <cerrno>\n#include <cstring>\n\ninline std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" << g.inputs.size() << \"\\n\";\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n    return out;\n}\n```",
+  "extracted_definition": "inline std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" << g.inputs.size() << \"\\n\";\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n    return out;\n}",
+  "include_lines": [
+    "#include <cerrno>",
+    "#include <cstring>"
+  ],
+  "changed": true,
+  "includes_added": [
+    "#include <cerrno>",
+    "#include <iostream>"
+  ],
+  "patched_file": "results\\code_assistant\\execute-log\\patched\\graph.h",
+  "task_check": {
+    "has_log": true,
+    "log_first": true,
+    "ok": true
+  },
+  "compiled": true,
+  "compile_returncode": 0,
+  "compiler": "msvc",
+  "compile_output": "compile_check.cpp",
+  "compile_build_dir": "results\\code_assistant\\execute-log\\build",
+  "task_success": true
+}

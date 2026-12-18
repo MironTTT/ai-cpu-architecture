@@ -213,6 +213,7 @@ struct QueryResultJson {
 
 struct GenerateResultJson {
     std::string graph;
+    std::string backend;
     std::string prompt;
     double      temperature = 0.0;
     int         topK        = 0;

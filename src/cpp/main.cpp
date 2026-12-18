@@ -122,6 +122,8 @@ bool parseArgs(int argc, char** argv, Options& opt) {
             if (opt.repeatPenalty < 1.0) opt.repeatPenalty = 1.0;
         } else if (arg == "--ignore-eos") {
             opt.ignoreEos = true;
+        } else if (arg == "--scalar") {
+            opt.scalarKernels = true;
         } else if (arg == "--out") {
             if (!takeValue(argc, argv, i, "--out", "a value", opt.generateOut)) return false;
         } else if (arg == "--demo") {

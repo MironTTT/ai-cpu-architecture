@@ -32,5 +32,6 @@ struct Options {
     double      repeatPenalty   = 1.12;
     bool        ignoreEos       = false;
     std::string generateOut;
+    bool        scalarKernels   = false;   // --scalar: force scalar int8 kernels
     bool        demo            = false;
 };

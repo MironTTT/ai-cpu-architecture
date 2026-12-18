@@ -124,6 +124,34 @@ The 500-position validation slice from the held-out TinyStories contains 492 non
 
 The two models choose the same top-1 token at 470 of 500 positions (94.0 percent). Weight-only int8 quantization does not degrade next-token quality on this slice. This is a 500-position check, not the full 109-story evaluation. The slice is continuous across story boundaries, so it does not reset the state at each story.
 
+## Engine integration
+
+The int8 and AVX2 kernels now run in the main generator. **src/cpp/kernels_avx2.cpp** contains the AVX2/FMA dot products and per-token codebook scoring. It is compiled in its own translation unit with `/arch:AVX2 /fp:fast` (MSVC) or `-mavx2 -mfma -ffast-math` (g++). **src/cpp/kernels.cpp** keeps the scalar kernels and selects the backend at runtime: AVX2 is used when it was compiled in and the CPU reports support, otherwise the scalar path runs. `--scalar` forces the scalar path for parity checks and benchmarks.
+
+**src/cpp/generate.cpp** recognizes the stage-10 state layout (512-wide state, 6 layers, diagonal `A`, alternating `MAT`/`PLUS`/`BIAS`/`TANH` nodes) and runs a compact int8 copy of the model. Other graphs, including the order-2 model, stay on the generic float graph executor. The fast path quantizes the codebook, the six `B` matrices, and the output matrix per row with the same symmetric scheme as the benchmark. The diagonal `A`, biases, word norms, and logit scale remain float32. Generation still uses the generic sampling and repeat-penalty code.
+
+Build and run:
+
+```powershell
+.\src\cpp\build.ps1
+.\src\cpp\graph_evolve.exe --generate results\graphs\graphgpt-deep.json `
+    --prompt "once upon a time" --tokens 20 --temperature 0.8 --top-k 5
+.\src\cpp\graph_evolve.exe --generate results\graphs\graphgpt-deep.json `
+    --prompt "once upon a time" --tokens 20 --scalar
+```
+
+Measured on the same machine with the deep model, the prompt `once upon a time`, and 532 greedy tokens (`--temperature 0.01 --top-k 1 --repeat-penalty 1.0 --ignore-eos`):
+
+| Run | Graph µs/token | Search µs/token | Total µs/token | Tokens/sec |
+|---|---:|---:|---:|---:|
+| `graph_evolve`, int8-avx2 | 117.78 | 118.53 | 236.31 | 4231.8 |
+| `graph_evolve`, int8-scalar (`--scalar`) | 654.74 | 669.25 | 1323.99 | 755.3 |
+| `cachebench_avx2`, i8 | 110.2 | 117.7 | 227.2 | 4402.4 |
+
+The `graph_evolve` numbers are averages over 532 generated tokens, while the cachebench number is a median over 500 tokens pinned to core 4, so the two are not identical conditions. The token sequence matched: after 32 warmup tokens, all 500 cachebench tokens were identical to the corresponding tokens from `graph_evolve` on the avx2 path. The scalar path produced the same 532-token sequence as the avx2 path. The machine-readable record is **results/engine_avx2.json**.
+
+The integration keeps the compact memory footprint: the int8 weight set is 3,794,280 bytes, with the diagonal `A` kept as 512 floats per layer instead of six dense matrices. The generic dense-A graph engine remains available for graphs that do not match the state layout. The fast path is limited to the stage-10 state layout; it is not a general int8 executor for arbitrary graphs. AVX2 coverage is one translation unit compiled with `/fp:fast`, so sums can be reassociated relative to the scalar path, although the checked sequences were identical.
+
 ## Conclusion
 
 Cache residency works, but it is not the main source of the requested Fast/Slow speedup.

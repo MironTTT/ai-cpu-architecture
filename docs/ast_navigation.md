@@ -80,6 +80,46 @@ The AST-navigation hypothesis holds for this test. The model did not need the ot
 
 The result is limited to one function and one model. The 3B model is sensitive to prompt wording. In earlier attempts, a prompt without the concrete log example placed the log after the graph execution, and a stricter "first statement" wording without an explicit ban on repeating the file caused the model to echo the source and hit the 512-token limit in both conditions. The final prompt includes both a concrete log line and the "do not repeat the source file" rule. Prompt design and output-format rules remain part of the test; the parser alone does not guarantee a correct edit.
 
+## Code Assistant Loop
+
+**code_assistant.py** at the repository root runs the full loop for one file and one natural-language task. The parser is **src/python/experiments/cpp_ast.py**. The reference model is Qwen2.5-3B-Instruct, Q4_K_M, through llama.cpp on the local CPU. Graph-GPT is not used for code: it has a 3,693-word English TinyStories vocabulary and no C++ editing capability. The demo writes `graph_gpt_code_capable: false` to its result file.
+
+Run one task:
+
+```powershell
+.\.venv\Scripts\python.exe code_assistant.py src\cpp\graph.h `
+    "Добавь логирование в начало execute" --target execute
+```
+
+Run the three-task demo:
+
+```powershell
+.\.venv\Scripts\python.exe code_assistant.py --demo
+```
+
+### Flow
+
+1. `cpp_ast.py` parses the file and resolves the target. `--target` wins when given. Otherwise the loop takes an exact identifier from the task, preferring the longest name so `executeInto` is not resolved as `execute`. The target may be a function or a type. `dependency_closure(parsed, name, kind)` extracts the target plus the transitive closure of user-defined types and functions. Includes are copied from the original file.
+2. The smart prompt contains only that context, the task, the output rules, and the declaration of the target. The full file is not sent. For the demo the prompt is between 3,334 and 10,724 bytes depending on the closure.
+3. The prompt goes to the local Qwen2.5-3B-Instruct model with `n_ctx=8192`, 6 threads, temperature 0, top-k 1, seed 42, and at most 1,024 generated tokens. The model is loaded once per run. The load time in the demo is 1.83 s and is excluded from per-task response time.
+4. The response is reduced to one code block. The loop extracts the target definition, collects any `#include` lines, splices the definition into a copy of the source, and inserts missing includes. A deterministic pass also adds a standard header when the returned code uses a facility the file lacks, for example `std::cerr` without `<iostream>`. The result is written to **results/code_assistant/<label>/patched/**. The original file is unchanged unless `--apply` is passed and the compile check succeeds.
+5. The patched file is compiled with MSVC (`cl /std:c++17 /O2 /EHsc /utf-8 /c`) or g++ (`g++ -std=c++17 -O2 -c`) when MSVC is unavailable. A header target is compiled through a small `compile_check.cpp` that includes it. A `.cpp` target is compiled directly, with sibling headers copied into the build directory.
+6. The loop prints the target, response time, prompt sizes, token counts, and `Compiled OK` or the compiler errors. Per-task records are written to **results/code_assistant/results.json**.
+
+### Demo results
+
+The demo ran on **src/cpp/graph.h** (24,545 bytes, 644 lines) with the same machine and compiler as the earlier experiment. All three targets are in the header in the current revision; `execute` and `executeInto` are not in **graph.cpp**.
+
+| Task | Target | Context bytes | Prompt bytes | Prompt tokens | Completion tokens | Time | Compile | Check |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| Add a log at the start of `execute` | function `execute` | 9,355 | 10,724 | 3,080 | 123 | 42.05 s | yes | log is the first statement |
+| Replace `int` with `int32_t` in `Node` | type `Node` | 2,231 | 3,334 | 1,010 | 723 | 52.24 s | yes | no plain `int`, `int32_t` present |
+| Add an empty-vector guard in `executeInto` | function `executeInto` | 9,040 | 10,354 | 2,990 | 622 | 75.09 s | yes | guard is present |
+
+The `Node` task is already satisfied in the current file: `Node::in` is `int32_t in[2]`. The loop returned a compiling, unchanged structure (`changed=false`). This task verifies the type target and the type closure; it does not exercise a real type replacement.
+
+The `execute` edit compiled after the model added `<iostream>` and an unnecessary `<cerrno>`. The returned log used `g.nodeCount()` instead of `g.nodes.size()`, which is equivalent for the count. The `executeInto` task produced a 622-token response; an earlier run with the default 512-token limit was cut off before the closing brace, and extraction failed. The final result uses 1,024 tokens.
+
 ## Limitations
 
 - One target function (`execute`), one task, one model, one run per condition. The success rate is not estimated. The earlier prompt variants are saved as **results/ast_navigation/results-original-prompt.json** and **results/ast_navigation/results-strict-prompt.json**.
@@ -89,10 +129,35 @@ The result is limited to one function and one model. The 3B model is sensitive t
 - The harness pre-includes `<cstdio>` and `<iostream>` for both conditions. The model was told not to add includes; this isolates navigation from include management.
 - The prompt wording is part of the result. The experiment supports the use of a compact context for this case; it does not show that another wording would never fail.
 
+### Code Assistant limits
+
+- Compilation is the only general correctness check. A compiling edit with wrong behavior passes. The demo adds text checks (log first statement, `int32_t` in `Node`, empty-vector guard), not runtime tests.
+- The loop edits one definition in one file. Changes that need several functions, more than one file, a header/source pair, a new dependency, an ABI change, or a build-system change are not handled.
+- Type targets use the same closure builder as functions, but the task check and prompt are generic. A type task that needs a new member or a constructor may still fail compilation.
+- The model is a 3B reference model. It sometimes echoes the context or adds an unrelated include. The demo extraction takes the last matching definition, and the include pass adds a missing standard header, but these are heuristics. The model also needs a larger token budget for long functions: `executeInto` was truncated at 512 tokens.
+- Graph-GPT cannot be used for code edits. Its vocabulary comes from English TinyStories, it has no C++ tokens, and it was trained for next-word prediction, not instruction following.
+- The `Node` demo is a no-op because the current file already uses `int32_t`. It does not measure how the loop handles a real `int` to `int32_t` replacement.
+- One run per task on one machine with one model. The response times are not averaged and do not give a success rate.
+
+### Parser limits
+
+- `cpp_ast.py` resolves definitions in one file. It records includes but does not parse included headers. Types and functions from another file become external symbols and are not added to the context.
+- Only top-level definitions are recorded. Functions inside a namespace or inside a class, methods, constructors, operators, and nested classes are not separate symbols. A whole namespace block is skipped because its head matches neither a type nor a function.
+- The symbol table is keyed by name. Overloads and template specializations with the same name share one entry, and the target resolver cannot choose between them.
+- Templates are not modeled. A simple top-level template may be captured as a plain definition, but template parameters, template arguments, specializations, and dependent names are not resolved.
+- Macros are not expanded. A function or type created by a macro is invisible, a macro call does not add its definition to the dependency closure, and a braced macro in a signature can break brace matching.
+- Preprocessor branches are not evaluated. Both sides of an `#if` are visible to the parser, so duplicate names or definitions from different configurations can collide.
+- Type aliases (`using`, `typedef`) are not tracked. The closure is an identifier intersection, not type checking: it can include an unrelated symbol with the same name or miss a dependency that appears only through an alias or template argument.
+- Raw string literals and unusual literal forms are not reliably sanitized. Brace matching assumes balanced braces after sanitization.
+- Target resolution takes an exact identifier from the task or falls back to identifier overlap. A task that names no symbol, names several symbols, or names only a concept can select the wrong definition. Pass `--target` when the target is ambiguous.
+
 ## Files
 
 - **src/python/experiments/cpp_ast.py**: C++ lexer, definition parser, symbol table, dependency closure, smart context builder.
 - **src/python/experiments/run_ast_navigation.py**: prompt builder, model run, function extraction, compiler validation.
+- **code_assistant.py**: end-to-end AST + LLM + compiler loop, target resolution, splicing, compile check, demo records.
+- **results/code_assistant/results.json**: the three-task demo results, including prompt sizes, token counts, timings, and compile output.
+- **results/code_assistant/<label>/**: prompt, raw response, extracted edit, patched file, and build directory for each task.
 - **results/ast_navigation/parser_report.json**: target, symbols, context sizes, self-check compile.
 - **results/ast_navigation/smart_context.h**: the exact smart context that compiles.
 - **results/ast_navigation/prompts.json**: both full prompts and their sizes.

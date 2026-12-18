@@ -1,0 +1,210 @@
+{
+  "model": "models\\qwen2.5-3b-instruct-q4_k_m.gguf",
+  "model_type": "Qwen2.5-3B-Instruct Q4_K_M via llama.cpp (local CPU)",
+  "graph_gpt_code_capable": false,
+  "compiler": "msvc",
+  "model_load_seconds": 1.8250134000008984,
+  "n_ctx": 8192,
+  "n_threads": 6,
+  "max_tokens": 1024,
+  "tasks": [
+    {
+      "label": "execute-log",
+      "file": "src\\cpp\\graph.h",
+      "task": "\u0414\u043e\u0431\u0430\u0432\u044c \u0432 \u043d\u0430\u0447\u0430\u043b\u043e \u0444\u0443\u043d\u043a\u0446\u0438\u0438 execute \u043b\u043e\u0433\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u0432 stderr: \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0443\u0437\u043b\u043e\u0432 \u0433\u0440\u0430\u0444\u0430 \u0438 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0432\u0445\u043e\u0434\u043e\u0432. \u041f\u0435\u0440\u0432\u043e\u0439 \u0438\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u0435\u0439 \u0442\u0435\u043b\u0430 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0441\u0442\u0440\u043e\u043a\u0430 \u0432\u0438\u0434\u0430 std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" << g.inputs.size() << \"\\n\";",
+      "target": {
+        "name": "execute",
+        "kind": "function",
+        "lines": [
+          564,
+          569
+        ]
+      },
+      "file_bytes": 24545,
+      "file_lines": 644,
+      "context_bytes": 9355,
+      "context_lines": 271,
+      "direct_user_types": [
+        "Graph"
+      ],
+      "direct_user_functions": [
+        "executeInto"
+      ],
+      "included_types": [
+        "Graph",
+        "Node",
+        "Op"
+      ],
+      "included_functions": [
+        "arityOf",
+        "execute",
+        "executeInto"
+      ],
+      "external_symbols": [
+        "int32_t",
+        "std::vector"
+      ],
+      "prompt_bytes": 10724,
+      "prompt_chars": 10614,
+      "seconds": 42.04658879999988,
+      "response_chars": 430,
+      "prompt_tokens": 3080,
+      "completion_tokens": 123,
+      "response": "```cpp\n#include <cerrno>\n#include <cstring>\n\ninline std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" << g.inputs.size() << \"\\n\";\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n    return out;\n}\n```",
+      "extracted_definition": "inline std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" << g.inputs.size() << \"\\n\";\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n    return out;\n}",
+      "include_lines": [
+        "#include <cerrno>",
+        "#include <cstring>"
+      ],
+      "changed": true,
+      "includes_added": [
+        "#include <cerrno>",
+        "#include <iostream>"
+      ],
+      "patched_file": "results\\code_assistant\\execute-log\\patched\\graph.h",
+      "task_check": {
+        "has_log": true,
+        "log_first": true,
+        "ok": true
+      },
+      "compiled": true,
+      "compile_returncode": 0,
+      "compiler": "msvc",
+      "compile_output": "compile_check.cpp",
+      "compile_build_dir": "results\\code_assistant\\execute-log\\build",
+      "task_success": true
+    },
+    {
+      "label": "node-int32",
+      "file": "src\\cpp\\graph.h",
+      "task": "\u0417\u0430\u043c\u0435\u043d\u0438 \u0432 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0435 Node \u0442\u0438\u043f int \u043d\u0430 int32_t. \u0415\u0441\u043b\u0438 \u043f\u043e\u043b\u044f Node \u0443\u0436\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u044e\u0442 int32_t, \u0432\u0435\u0440\u043d\u0438 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0443 \u0431\u0435\u0437 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0439.",
+      "target": {
+        "name": "Node",
+        "kind": "type",
+        "lines": [
+          191,
+          196
+        ]
+      },
+      "file_bytes": 24545,
+      "file_lines": 644,
+      "context_bytes": 2231,
+      "context_lines": 59,
+      "direct_user_types": [
+        "Op"
+      ],
+      "direct_user_functions": [],
+      "included_types": [
+        "Node",
+        "Op"
+      ],
+      "included_functions": [
+        "Node"
+      ],
+      "external_symbols": [
+        "float",
+        "int32_t",
+        "uint8_t"
+      ],
+      "prompt_bytes": 3334,
+      "prompt_chars": 3266,
+      "seconds": 52.24005059999945,
+      "response_chars": 2240,
+      "prompt_tokens": 1010,
+      "completion_tokens": 723,
+      "response": "```cpp\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// used type: Op\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is a vector\n    // product, neg flips the sign.\n    Bind,        // a * b\n    Blend,       // (a + b) / 2\n    Neg,         // -a\n    Gate,        // a >= thr ? +1 : -1\n    // Affine basis (stage 7). BIND/BLEND/NEG nearly suffice for role unbinding,\n    // but BLEND halves, so A - B + C needs true vector add/sub. ADD/MUL cannot\n    // express it: their values are bits, not numbers.\n    Plus,        // a + b\n    Minus,       // a - b\n    // Graph-GPT basis (stages 9 and 10). MAT and BIAS carry a parameter id in\n    // in[1]; the values live in ParamStore, not in the graph.\n    Mat,         // dst = M * a\n    Bias,        // dst = a + b_vec\n    Tanh,        // dst = tanh(a)\n    OpCount\n};\n\n// target type: Node\nstruct Node {\n    Op      op    = Op::Const;\n    uint8_t arity = 0;\n    int32_t in[2] = {0, 0};   // input node indices; Const keeps its value in in[0]\n    float   thr   = 0.5f;     // Threshold cutoff, unused by other ops\n};\n```",
+      "extracted_definition": "struct Node {\n    Op      op    = Op::Const;\n    uint8_t arity = 0;\n    int32_t in[2] = {0, 0};   // input node indices; Const keeps its value in in[0]\n    float   thr   = 0.5f;     // Threshold cutoff, unused by other ops\n};",
+      "include_lines": [
+        "#include <cmath>",
+        "#include <cstddef>",
+        "#include <cstdint>",
+        "#include <cstring>",
+        "#include <string>",
+        "#include <vector>"
+      ],
+      "changed": false,
+      "includes_added": [],
+      "patched_file": "results\\code_assistant\\node-int32\\patched\\graph.h",
+      "task_check": {
+        "no_plain_int": true,
+        "has_int32_t": true,
+        "ok": true
+      },
+      "compiled": true,
+      "compile_returncode": 0,
+      "compiler": "msvc",
+      "compile_output": "compile_check.cpp",
+      "compile_build_dir": "results\\code_assistant\\node-int32\\build",
+      "task_success": true
+    },
+    {
+      "label": "executeinto-empty",
+      "file": "src\\cpp\\graph.h",
+      "task": "\u0414\u043e\u0431\u0430\u0432\u044c \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0443 \u043d\u0430 \u043f\u0443\u0441\u0442\u043e\u0439 \u0432\u0435\u043a\u0442\u043e\u0440 \u0432 executeInto: \u0435\u0441\u043b\u0438 nIn == 0 \u0438\u043b\u0438 g.inputs.empty(), \u0444\u0443\u043d\u043a\u0446\u0438\u044f \u0434\u043e\u043b\u0436\u043d\u0430 \u0441\u0440\u0430\u0437\u0443 \u0432\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f, \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u044f\u044f \u0446\u0438\u043a\u043b \u043f\u043e \u0443\u0437\u043b\u0430\u043c.",
+      "target": {
+        "name": "executeInto",
+        "kind": "function",
+        "lines": [
+          318,
+          379
+        ]
+      },
+      "file_bytes": 24545,
+      "file_lines": 644,
+      "context_bytes": 9040,
+      "context_lines": 263,
+      "direct_user_types": [
+        "Graph",
+        "Node",
+        "Op"
+      ],
+      "direct_user_functions": [],
+      "included_types": [
+        "Graph",
+        "Node",
+        "Op"
+      ],
+      "included_functions": [
+        "arityOf",
+        "executeInto"
+      ],
+      "external_symbols": [
+        "float",
+        "int32_t",
+        "int64_t",
+        "size_t",
+        "std::memset",
+        "uint32_t"
+      ],
+      "prompt_bytes": 10354,
+      "prompt_chars": 10270,
+      "seconds": 75.09320380000099,
+      "response_chars": 2419,
+      "prompt_tokens": 2990,
+      "completion_tokens": 622,
+      "response": "```cpp\ninline void executeInto(const Graph& g,\n                        const int32_t* __restrict in, size_t nIn,\n                        int32_t* __restrict out,\n                        int32_t* __restrict values) noexcept {\n    const Node* __restrict nodes = g.nodes.data();\n    const size_t n = g.nodes.size();\n\n    std::memset(values, 0, n * sizeof(int32_t));\n\n    if (nIn == 0 || g.inputs.empty()) return;\n\n    const size_t ni = (nIn < g.inputs.size()) ? nIn : g.inputs.size();\n    for (size_t i = 0; i < ni; ++i) values[g.inputs[i]] = in[i];\n\n    for (size_t i = 0; i < n; ++i) {\n        const Node& nd = nodes[i];\n        switch (nd.op) {\n            case Op::Input:\n                break; // value already written\n            case Op::Add:\n                values[i] = static_cast<int32_t>(\n                    static_cast<uint32_t>(values[nd.in[0]]) +\n                    static_cast<uint32_t>(values[nd.in[1]]));   // wrap, no UB\n                break;\n            case Op::Mul:\n                values[i] = static_cast<int32_t>(\n                    static_cast<int64_t>(values[nd.in[0]]) *\n                    static_cast<int64_t>(values[nd.in[1]]));\n                break;\n            case Op::Mod10:\n                values[i] = values[nd.in[0]] % 10;\n                break;\n            case Op::Div10:\n                values[i] = values[nd.in[0]] / 10;\n                break;\n            case Op::Copy:\n                values[i] = values[nd.in[0]];\n                break;\n            case Op::Const:\n                values[i] = nd.in[0];\n                break;\n            case Op::And:\n                values[i] = values[nd.in[0]] & values[nd.in[1]];\n                break;\n            case Op::Or:\n                values[i] = values[nd.in[0]] | values[nd.in[1]];\n                break;\n            case Op::Xor:\n                values[i] = values[nd.in[0]] ^ values[nd.in[1]];\n                break;\n            case Op::Nand:\n                values[i] = 1 - (values[nd.in[0]] & values[nd.in[1]]);\n                break;\n            // Soft ops never reach this executor: the loader marks such graphs\n            // as float and executeFloatInto runs them. A stray node yields 0\n            // instead of a silently wrong value.\n            default:\n                values[i] = 0;\n                break;\n        }\n    }\n\n    for (size_t i = 0; i < g.outputs.size(); ++i) out[i] = values[g.outputs[i]];\n}\n```",
+      "extracted_definition": "inline void executeInto(const Graph& g,\n                        const int32_t* __restrict in, size_t nIn,\n                        int32_t* __restrict out,\n                        int32_t* __restrict values) noexcept {\n    const Node* __restrict nodes = g.nodes.data();\n    const size_t n = g.nodes.size();\n\n    std::memset(values, 0, n * sizeof(int32_t));\n\n    if (nIn == 0 || g.inputs.empty()) return;\n\n    const size_t ni = (nIn < g.inputs.size()) ? nIn : g.inputs.size();\n    for (size_t i = 0; i < ni; ++i) values[g.inputs[i]] = in[i];\n\n    for (size_t i = 0; i < n; ++i) {\n        const Node& nd = nodes[i];\n        switch (nd.op) {\n            case Op::Input:\n                break; // value already written\n            case Op::Add:\n                values[i] = static_cast<int32_t>(\n                    static_cast<uint32_t>(values[nd.in[0]]) +\n                    static_cast<uint32_t>(values[nd.in[1]]));   // wrap, no UB\n                break;\n            case Op::Mul:\n                values[i] = static_cast<int32_t>(\n                    static_cast<int64_t>(values[nd.in[0]]) *\n                    static_cast<int64_t>(values[nd.in[1]]));\n                break;\n            case Op::Mod10:\n                values[i] = values[nd.in[0]] % 10;\n                break;\n            case Op::Div10:\n                values[i] = values[nd.in[0]] / 10;\n                break;\n            case Op::Copy:\n                values[i] = values[nd.in[0]];\n                break;\n            case Op::Const:\n                values[i] = nd.in[0];\n                break;\n            case Op::And:\n                values[i] = values[nd.in[0]] & values[nd.in[1]];\n                break;\n            case Op::Or:\n                values[i] = values[nd.in[0]] | values[nd.in[1]];\n                break;\n            case Op::Xor:\n                values[i] = values[nd.in[0]] ^ values[nd.in[1]];\n                break;\n            case Op::Nand:\n                values[i] = 1 - (values[nd.in[0]] & values[nd.in[1]]);\n                break;\n            // Soft ops never reach this executor: the loader marks such graphs\n            // as float and executeFloatInto runs them. A stray node yields 0\n            // instead of a silently wrong value.\n            default:\n                values[i] = 0;\n                break;\n        }\n    }\n\n    for (size_t i = 0; i < g.outputs.size(); ++i) out[i] = values[g.outputs[i]];\n}",
+      "include_lines": [],
+      "changed": true,
+      "includes_added": [],
+      "patched_file": "results\\code_assistant\\executeinto-empty\\patched\\graph.h",
+      "task_check": {
+        "empty_guard": true,
+        "ok": true
+      },
+      "compiled": true,
+      "compile_returncode": 0,
+      "compiler": "msvc",
+      "compile_output": "compile_check.cpp",
+      "compile_build_dir": "results\\code_assistant\\executeinto-empty\\build",
+      "task_success": true
+    }
+  ],
+  "totals": {
+    "tasks": 3,
+    "compiled": 3,
+    "task_success": 3,
+    "seconds": 169.37984320000032,
+    "median_seconds": 52.24005059999945
+  }
+}

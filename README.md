@@ -56,8 +56,11 @@ What the numbers mean:
 - Long memory matters more than window width. Replacing two words with a
   512 × 6-layer state costs 2.03 points of top-1 (27.41% against 29.44%) but
   raises gender consistency from 59% to 84% and keeps a character for 100
-  sentences: 92.6% of pronouns against 57.8%. A step costs 1.81 ms instead of
-  0.90 ms, still about 550 tokens per second on the CPU.
+  sentences: 92.6% of pronouns against 57.8%. The original dense-A float
+  executor took 1.81 ms per step (about 550 tokens/s). The main generator now
+  uses a compact int8 copy of this stage-10 model with AVX2 kernels when the
+  graph matches the state layout: 0.236 ms/token, 4,231.8 tokens/s, on the
+  same machine (see below).
 
 ## Quick start
 
@@ -143,9 +146,9 @@ Temperature does not just pick the most likely word: `T=0.8` gives varied text,
 For `run.ps1`, exit code 0 requires every task at 100% and a successful check
 against the independent C++ implementation.
 
-### Cache-resident inference and AST navigation
+### Cache-resident inference, AST navigation and Code Assistant
 
-Two experiments test assumptions behind the CPU-native architecture.
+Three experiments test assumptions behind the CPU-native architecture.
 
 - Cache residency: the stage-10 int8 weights are 3.79 MB and fit the 12 MiB L3.
   With AVX2 kernels, evicting them before every token makes inference 1.52x
@@ -153,17 +156,29 @@ Two experiments test assumptions behind the CPU-native architecture.
   streams from RAM. With the scalar kernels both variants are compute-bound and
   cache residency changes the token time by 2 to 3 percent. The requested
   50 MiB eviction buffer costs 3.6 ms/token and dominates the Fast/Slow total.
-  Details: [docs/cache_residency.md](docs/cache_residency.md).
+  The int8 and AVX2 kernels now run in the main generator for the stage-10
+  state layout; the generic float executor remains for other graphs.
+  `graph_evolve` reaches 4,231.8 tokens/s on the deep model versus 755.3
+  tokens/s with `--scalar`. The 500-token greedy sequence matches the
+  cachebench binary. Details:
+  [docs/cache_residency.md](docs/cache_residency.md).
 - AST navigation: the parser extracted `execute` and its dependency closure
   (`Graph`, `Node`, `Op`, `arityOf`, `executeInto`) from `graph.h`. A local
   Qwen2.5-3B model produced a compiling, behavior-preserving edit from the
   compact context (2,975 prompt tokens, 42.67 s) but changed the return type to
   `void` and failed to compile from the full file (7,275 prompt tokens,
   125.47 s). Details: [docs/ast_navigation.md](docs/ast_navigation.md).
+- Code Assistant: **code_assistant.py** runs AST target resolution, a smart
+  prompt, a Qwen2.5-3B edit, splicing into a patched copy, and an MSVC or g++
+  compile check. The three-task demo on `graph.h` compiled all three edits;
+  the `Node` task was already satisfied by the current `int32_t` field. Details
+  and limits: [docs/ast_navigation.md](docs/ast_navigation.md).
 
 Build and run commands:
 
 ```powershell
+.\src\cpp\build.ps1
+
 .\src\cpp\build_cachebench.ps1 -Avx2
 .\src\cpp\cachebench_avx2.exe --variant i8 --tokens 500 --warmup 32 --core 4
 
@@ -171,6 +186,8 @@ Build and run commands:
     --tag avx2 --binary cachebench_avx2.exe --repeats 7 --tokens 500 --core 4
 
 .\.venv\Scripts\python.exe src\python\experiments\run_ast_navigation.py --repeats 1
+
+.\.venv\Scripts\python.exe code_assistant.py --demo
 ```
 
 ## Layout
@@ -189,7 +206,10 @@ Build and run commands:
 - `src/cpp/load.cpp`: `--load` mode, one graph at a time.
 - `src/cpp/json.cpp`: JSON parser, diffgraph loading, result writers.
 - `src/cpp/query.cpp`: `--query` mode, vectors to word.
-- `src/cpp/generate.cpp`: `--generate` mode, Graph-GPT sampling.
+- `src/cpp/generate.cpp`: `--generate` mode, Graph-GPT sampling, and the int8
+  fast path for the stage-10 state layout.
+- `src/cpp/kernels.h`, `src/cpp/kernels.cpp`, `src/cpp/kernels_avx2.cpp`:
+  int8 kernels, runtime AVX2 selection, and the scalar fallback.
 - `src/cpp/bench.cpp`: default multiply mode.
 - `src/cpp/cachebench.cpp`, `src/cpp/build_cachebench.ps1`: cache-residency
   benchmark for the stage-10 model (scalar and AVX2 builds).
@@ -203,6 +223,7 @@ Build and run commands:
   and export for Graph-GPT.
 - `src/python/diffgraph/statelm.py`: recurrent state, BPTT, gender metric.
 - `cli.py`: Text-to-Concept entry point at the repository root.
+- `code_assistant.py`: AST + model + compiler loop and its three-task demo.
 - `data/graphgpt/corpus.txt`: TinyStories corpus (1.8 MB).
 - `results/graphs/`: trained graphs plus table specifications for C++.
 - `results/graphgpt/`: 3693×512 codebook, matrices, biases, metrics, demo text.
@@ -211,6 +232,8 @@ Build and run commands:
 - `results/translate/`: linear layer weights, relation operators, timing.
 - `results/cachebench/`: cache-residency summaries, quality check, buffer sweep.
 - `results/ast_navigation/`: parser report, prompts, model responses, compiler checks.
+- `results/code_assistant/`: prompts, responses, patched files, compiler logs, demo results.
+- `results/engine_avx2.json`: main-generator timing and token-parity record.
 - `results/*.json`: machine-readable results.
 - `docs/`: one page per stage plus the cache-residency and AST-navigation reports.
 

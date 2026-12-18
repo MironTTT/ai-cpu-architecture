@@ -20,15 +20,21 @@ add_executable(graph_evolve
     query.cpp
     generate.cpp
     json.cpp
-    print.cpp)
+    print.cpp
+    kernels.cpp
+    kernels_avx2.cpp)
 
 # Executors and table generators are header-inlined on purpose: the hot loops
 # need cross-translation-unit inlining under /O2 without link-time codegen.
 
 if(MSVC)
     target_compile_options(graph_evolve PRIVATE /W4 /utf-8 /O2)
+    set_source_files_properties(kernels_avx2.cpp PROPERTIES
+        COMPILE_OPTIONS "/arch:AVX2;/fp:fast")
 else()
     target_compile_options(graph_evolve PRIVATE -Wall -Wextra -O3)
+    set_source_files_properties(kernels_avx2.cpp PROPERTIES
+        COMPILE_OPTIONS "-mavx2;-mfma;-ffast-math")
 endif()
 
 # The binary sits next to the sources, not in build/, so run.ps1 and the Python

@@ -975,6 +975,7 @@ bool writeGenerateResult(const std::filesystem::path& path, const GenerateResult
     j += "  \"ok\": true,\n";
     j += "  \"mode\": \"generate\",\n";
     j += "  \"graph\": " + jsonQuoted(r.graph) + ",\n";
+    j += "  \"backend\": " + jsonQuoted(r.backend) + ",\n";
     j += "  \"prompt\": " + jsonQuoted(r.prompt) + ",\n";
     j += "  \"temperature\": " + std::to_string(r.temperature) + ",\n";
     j += "  \"top_k\": " + std::to_string(r.topK) + ",\n";

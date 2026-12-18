@@ -1,0 +1,66 @@
+```cpp
+inline void executeInto(const Graph& g,
+                        const int32_t* __restrict in, size_t nIn,
+                        int32_t* __restrict out,
+                        int32_t* __restrict values) noexcept {
+    const Node* __restrict nodes = g.nodes.data();
+    const size_t n = g.nodes.size();
+
+    std::memset(values, 0, n * sizeof(int32_t));
+
+    if (nIn == 0 || g.inputs.empty()) return;
+
+    const size_t ni = (nIn < g.inputs.size()) ? nIn : g.inputs.size();
+    for (size_t i = 0; i < ni; ++i) values[g.inputs[i]] = in[i];
+
+    for (size_t i = 0; i < n; ++i) {
+        const Node& nd = nodes[i];
+        switch (nd.op) {
+            case Op::Input:
+                break; // value already written
+            case Op::Add:
+                values[i] = static_cast<int32_t>(
+                    static_cast<uint32_t>(values[nd.in[0]]) +
+                    static_cast<uint32_t>(values[nd.in[1]]));   // wrap, no UB
+                break;
+            case Op::Mul:
+                values[i] = static_cast<int32_t>(
+                    static_cast<int64_t>(values[nd.in[0]]) *
+                    static_cast<int64_t>(values[nd.in[1]]));
+                break;
+            case Op::Mod10:
+                values[i] = values[nd.in[0]] % 10;
+                break;
+            case Op::Div10:
+                values[i] = values[nd.in[0]] / 10;
+                break;
+            case Op::Copy:
+                values[i] = values[nd.in[0]];
+                break;
+            case Op::Const:
+                values[i] = nd.in[0];
+                break;
+            case Op::And:
+                values[i] = values[nd.in[0]] & values[nd.in[1]];
+                break;
+            case Op::Or:
+                values[i] = values[nd.in[0]] | values[nd.in[1]];
+                break;
+            case Op::Xor:
+                values[i] = values[nd.in[0]] ^ values[nd.in[1]];
+                break;
+            case Op::Nand:
+                values[i] = 1 - (values[nd.in[0]] & values[nd.in[1]]);
+                break;
+            // Soft ops never reach this executor: the loader marks such graphs
+            // as float and executeFloatInto runs them. A stray node yields 0
+            // instead of a silently wrong value.
+            default:
+                values[i] = 0;
+                break;
+        }
+    }
+
+    for (size_t i = 0; i < g.outputs.size(); ++i) out[i] = values[g.outputs[i]];
+}
+```

@@ -20,6 +20,7 @@ constexpr int kEosId = 3;
 
 struct GenerateReport {
     std::string graphPath;
+    std::string backend;          // int8-avx2 | int8-scalar | float-graph
     size_t      nodes        = 0;
     size_t      matrices     = 0;
     int         width        = 0;
