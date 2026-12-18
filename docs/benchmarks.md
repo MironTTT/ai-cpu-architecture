@@ -57,6 +57,8 @@ Probabilistic logic costs 1.4–1.6×, not an order of magnitude. In vector grap
 
 Run-to-run spread is ±10–20%: compare orders of magnitude, not the third digit. The comparison with the 3B model is conditional: the tasks differ.
 
+A separate benchmark measures the stage-10 model's working set, int8 weight storage, and L3 residency. See [cache_residency.md](cache_residency.md).
+
 ## Files
 
 - **src/cpp/bench.cpp**: benchmark runs, warmup passes, 250 ms window, JSON export

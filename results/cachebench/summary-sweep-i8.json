@@ -1,0 +1,90 @@
+{
+  "model": "i8",
+  "tokens": 500,
+  "warmup": 32,
+  "repeats": 3,
+  "core": 4,
+  "rows": [
+    {
+      "thrash_mb": 0,
+      "runs": 3,
+      "working_bytes": 3794280,
+      "inference_ms": 0.23135,
+      "evict_ms": 0.0,
+      "total_ms": 0.23135,
+      "tokens_per_sec": 4322.455154527772
+    },
+    {
+      "thrash_mb": 4,
+      "runs": 3,
+      "working_bytes": 7988584,
+      "inference_ms": 0.24945,
+      "evict_ms": 0.09505,
+      "total_ms": 0.3445,
+      "tokens_per_sec": 4008.8194026859087
+    },
+    {
+      "thrash_mb": 8,
+      "runs": 3,
+      "working_bytes": 12182888,
+      "inference_ms": 0.33085,
+      "evict_ms": 0.30255,
+      "total_ms": 0.6268,
+      "tokens_per_sec": 3022.517757291824
+    },
+    {
+      "thrash_mb": 12,
+      "runs": 3,
+      "working_bytes": 16377192,
+      "inference_ms": 0.3492,
+      "evict_ms": 0.63365,
+      "total_ms": 0.98285,
+      "tokens_per_sec": 2863.68843069874
+    },
+    {
+      "thrash_mb": 16,
+      "runs": 3,
+      "working_bytes": 20571496,
+      "inference_ms": 0.3457,
+      "evict_ms": 1.0093,
+      "total_ms": 1.3515,
+      "tokens_per_sec": 2892.681515765114
+    },
+    {
+      "thrash_mb": 24,
+      "runs": 3,
+      "working_bytes": 28960104,
+      "inference_ms": 0.34425,
+      "evict_ms": 1.6615,
+      "total_ms": 2.00575,
+      "tokens_per_sec": 2904.865649963689
+    },
+    {
+      "thrash_mb": 32,
+      "runs": 3,
+      "working_bytes": 37348712,
+      "inference_ms": 0.3446,
+      "evict_ms": 2.28545,
+      "total_ms": 2.63005,
+      "tokens_per_sec": 2901.915264074289
+    },
+    {
+      "thrash_mb": 48,
+      "runs": 3,
+      "working_bytes": 54125928,
+      "inference_ms": 0.378,
+      "evict_ms": 4.0815,
+      "total_ms": 4.4595,
+      "tokens_per_sec": 2645.5026455026455
+    },
+    {
+      "thrash_mb": 64,
+      "runs": 3,
+      "working_bytes": 70903144,
+      "inference_ms": 0.34205,
+      "evict_ms": 4.72255,
+      "total_ms": 5.0646,
+      "tokens_per_sec": 2923.5491887151
+    }
+  ]
+}

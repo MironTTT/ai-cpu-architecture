@@ -1,0 +1,10 @@
+{
+  "positions": 500,
+  "scored": 492,
+  "top1_f32": 128,
+  "top1_i8": 129,
+  "agree": 470,
+  "top1_f32_rate": 0.260163,
+  "top1_i8_rate": 0.262195,
+  "agree_rate": 0.940000
+}

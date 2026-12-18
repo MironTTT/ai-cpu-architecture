@@ -1,0 +1,46 @@
+{
+  "file": "src/cpp/graph.h",
+  "target_function": "execute",
+  "target_lines": [
+    564,
+    569
+  ],
+  "file_bytes": 24543,
+  "file_lines": 644,
+  "direct_user_types": [
+    "Graph"
+  ],
+  "direct_user_functions": [
+    "executeInto"
+  ],
+  "external_symbols": [
+    "int32_t",
+    "std::vector"
+  ],
+  "included_types": [
+    "Graph",
+    "Node",
+    "Op"
+  ],
+  "included_functions": [
+    "arityOf",
+    "execute",
+    "executeInto"
+  ],
+  "smart_context_bytes": 9355,
+  "smart_context_lines": 271,
+  "smart_context_check": {
+    "label": "smart-context-check",
+    "compile_ok": true,
+    "compile_returncode": 0,
+    "compile_output": "test.cpp",
+    "run_ok": true,
+    "behavior_ok": true,
+    "log_output": "",
+    "log_stdout": "",
+    "log_stderr": "",
+    "log_nodes": false,
+    "log_inputs": false,
+    "log_first": false
+  }
+}

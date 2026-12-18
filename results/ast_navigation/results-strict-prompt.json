@@ -1,0 +1,132 @@
+{
+  "model": "models\\qwen2.5-3b-instruct-q4_k_m.gguf",
+  "n_ctx": 8192,
+  "n_threads": 6,
+  "max_tokens": 512,
+  "conditions": {
+    "dumb": {
+      "source_chars": 24541,
+      "source_bytes": 24543,
+      "runs": [
+        {
+          "run": 1,
+          "seconds": 146.78083270000025,
+          "prompt_tokens": 7221,
+          "completion_tokens": 512,
+          "response_chars": 1688,
+          "response": "```cpp\n\ufeff#pragma once\n// Graph-of-operations core: op set, DAG container, executors, structural\n// multiplier, dataset and benchmark.\n//\n// A graph is a flat node array in topological order. Execution is one linear\n// pass over it, so a sparse graph stays in L1/L2 and no matrix is read unless a\n// MAT node asks for one (Graph-GPT).\n\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// Minimal primitive set; multiply, divide, digit and carry are built from these.\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is",
+          "extracted_function": null,
+          "validation": {
+            "compile_ok": false,
+            "behavior_ok": false,
+            "log_nodes": false,
+            "log_inputs": false,
+            "log_first": false
+          },
+          "success": false
+        },
+        {
+          "run": 2,
+          "seconds": 145.78895480000028,
+          "prompt_tokens": 7221,
+          "completion_tokens": 512,
+          "response_chars": 1688,
+          "response": "```cpp\n\ufeff#pragma once\n// Graph-of-operations core: op set, DAG container, executors, structural\n// multiplier, dataset and benchmark.\n//\n// A graph is a flat node array in topological order. Execution is one linear\n// pass over it, so a sparse graph stays in L1/L2 and no matrix is read unless a\n// MAT node asks for one (Graph-GPT).\n\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// Minimal primitive set; multiply, divide, digit and carry are built from these.\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is",
+          "extracted_function": null,
+          "validation": {
+            "compile_ok": false,
+            "behavior_ok": false,
+            "log_nodes": false,
+            "log_inputs": false,
+            "log_first": false
+          },
+          "success": false
+        },
+        {
+          "run": 3,
+          "seconds": 146.23590759999934,
+          "prompt_tokens": 7221,
+          "completion_tokens": 512,
+          "response_chars": 1688,
+          "response": "```cpp\n\ufeff#pragma once\n// Graph-of-operations core: op set, DAG container, executors, structural\n// multiplier, dataset and benchmark.\n//\n// A graph is a flat node array in topological order. Execution is one linear\n// pass over it, so a sparse graph stays in L1/L2 and no matrix is read unless a\n// MAT node asks for one (Graph-GPT).\n\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// Minimal primitive set; multiply, divide, digit and carry are built from these.\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is",
+          "extracted_function": null,
+          "validation": {
+            "compile_ok": false,
+            "behavior_ok": false,
+            "log_nodes": false,
+            "log_inputs": false,
+            "log_first": false
+          },
+          "success": false
+        }
+      ],
+      "successes": 0,
+      "runs_count": 3,
+      "median_seconds": 146.23590759999934,
+      "median_prompt_tokens": 7221,
+      "median_completion_tokens": 512
+    },
+    "smart": {
+      "source_chars": 9355,
+      "source_bytes": 9355,
+      "runs": [
+        {
+          "run": 1,
+          "seconds": 64.69678490000024,
+          "prompt_tokens": 2921,
+          "completion_tokens": 512,
+          "response_chars": 1578,
+          "response": "```cpp\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// used type: Op\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is a vector\n    // product, neg flips the sign.\n    Bind,        // a * b\n    Blend,       // (a + b) / 2\n    Neg,         // -a\n    Gate,        // a >= thr ? +1 : -1\n    // Affine basis (stage 7). BIND/BLEND/NEG nearly suffice for role unbinding,\n    // but BLEND halves, so A - B +",
+          "extracted_function": null,
+          "validation": {
+            "compile_ok": false,
+            "behavior_ok": false,
+            "log_nodes": false,
+            "log_inputs": false,
+            "log_first": false
+          },
+          "success": false
+        },
+        {
+          "run": 2,
+          "seconds": 64.83134650000011,
+          "prompt_tokens": 2921,
+          "completion_tokens": 512,
+          "response_chars": 1578,
+          "response": "```cpp\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// used type: Op\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is a vector\n    // product, neg flips the sign.\n    Bind,        // a * b\n    Blend,       // (a + b) / 2\n    Neg,         // -a\n    Gate,        // a >= thr ? +1 : -1\n    // Affine basis (stage 7). BIND/BLEND/NEG nearly suffice for role unbinding,\n    // but BLEND halves, so A - B +",
+          "extracted_function": null,
+          "validation": {
+            "compile_ok": false,
+            "behavior_ok": false,
+            "log_nodes": false,
+            "log_inputs": false,
+            "log_first": false
+          },
+          "success": false
+        },
+        {
+          "run": 3,
+          "seconds": 64.7645179000001,
+          "prompt_tokens": 2921,
+          "completion_tokens": 512,
+          "response_chars": 1578,
+          "response": "```cpp\n#include <cmath>\n#include <cstddef>\n#include <cstdint>\n#include <cstring>\n#include <string>\n#include <vector>\n\n// used type: Op\nenum class Op : uint8_t {\n    Input = 0,   // value supplied from outside\n    Add,         // in[0] + in[1]\n    Mul,         // in[0] * in[1]\n    Mod10,       // in[0] % 10, least significant decimal digit\n    Div10,       // in[0] / 10, carry into the next column\n    Copy,        // in[0]\n    Const,       // value stored in in[0] (arity = 0)\n    // Boolean basis. Graphs discovered by differentiable training\n    // (src/python/diffgraph) use bits 0/1, so bitwise ops equal boolean ops.\n    And,         // in[0] & in[1]\n    Or,          // in[0] | in[1]\n    Xor,         // in[0] ^ in[1]\n    Nand,        // 1 - (in[0] & in[1]) for bits 0/1\n    // Probabilistic basis. Same nodes with values in [0,1]; these graphs run on\n    // the float executor. On bits the polynomial forms are exact.\n    SoftAnd,     // a * b\n    SoftOr,      // a + b - a*b\n    SoftXor,     // a + b - 2*a*b\n    SoftNot,     // 1 - a\n    Avg,         // (a + b) / 2\n    Threshold,   // a >= thr ? 1 : 0, the only discontinuous op\n    // Concept-space basis. Node value is a vector of `width` floats; all ops are\n    // elementwise and closed on [-1,1]. Concept is a direction, bind is a vector\n    // product, neg flips the sign.\n    Bind,        // a * b\n    Blend,       // (a + b) / 2\n    Neg,         // -a\n    Gate,        // a >= thr ? +1 : -1\n    // Affine basis (stage 7). BIND/BLEND/NEG nearly suffice for role unbinding,\n    // but BLEND halves, so A - B +",
+          "extracted_function": null,
+          "validation": {
+            "compile_ok": false,
+            "behavior_ok": false,
+            "log_nodes": false,
+            "log_inputs": false,
+            "log_first": false
+          },
+          "success": false
+        }
+      ],
+      "successes": 0,
+      "runs_count": 3,
+      "median_seconds": 64.7645179000001,
+      "median_prompt_tokens": 2921,
+      "median_completion_tokens": 512
+    }
+  }
+}

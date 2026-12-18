@@ -1,0 +1,72 @@
+{
+  "model": "models\\qwen2.5-3b-instruct-q4_k_m.gguf",
+  "n_ctx": 8192,
+  "n_threads": 6,
+  "max_tokens": 512,
+  "conditions": {
+    "dumb": {
+      "source_chars": 24541,
+      "source_bytes": 24543,
+      "runs": [
+        {
+          "run": 1,
+          "seconds": 125.66940849999992,
+          "prompt_tokens": 7203,
+          "completion_tokens": 121,
+          "response_chars": 429,
+          "response": "```cpp\ninline void execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    // Log the number of graph nodes and inputs\n    std::cerr << \"Graph nodes: \" << g.nodeCount() << \", Inputs: \" << g.inputs.size() << std::endl;\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n    return out;\n}\n```",
+          "extracted_function": "inline void execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    // Log the number of graph nodes and inputs\n    std::cerr << \"Graph nodes: \" << g.nodeCount() << \", Inputs: \" << g.inputs.size() << std::endl;\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n    return out;\n}",
+          "validation": {
+            "label": "dumb-run1",
+            "compile_ok": false,
+            "compile_returncode": 2,
+            "compile_output": "test.cpp\nE:\\PythonProjects\\ai-cpu-architecture\\results\\ast_navigation\\build\\dumb-run1\\graph.h(570): error C2562: execute: \u0444\u0443\u043d\u043a\u0446\u0438\u044f \u0442\u0438\u043f\u0430 \"void\", \u0432\u043e\u0437\u0432\u0440\u0430\u0449\u0430\u044e\u0449\u0430\u044f \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435\nE:\\PythonProjects\\ai-cpu-architecture\\results\\ast_navigation\\build\\dumb-run1\\graph.h(564): note:  \u0441\u043c. \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \"execute\"\ntest.cpp(12): error C3313: \"out\": \u043f\u0435\u0440\u0435\u043c\u0435\u043d\u043d\u0430\u044f \u043d\u0435 \u043c\u043e\u0436\u0435\u0442 \u0438\u043c\u0435\u0442\u044c \u0442\u0438\u043f \"const void\"\ntest.cpp(13): error C3536: out: \u043d\u0435 \u043c\u043e\u0436\u0435\u0442 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u044c\u0441\u044f \u0434\u043e \u0438\u043d\u0438\u0446\u0438\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438\ntest.cpp(13): error C2109: \u0434\u043b\u044f \u0438\u043d\u0434\u0435\u043a\u0441\u0430 \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u043c\u0430\u0441\u0441\u0438\u0432 \u0438\u043b\u0438 \u0443\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c",
+            "run_ok": false,
+            "behavior_ok": false,
+            "log_output": "",
+            "log_nodes": false,
+            "log_inputs": false
+          },
+          "success": false
+        }
+      ],
+      "successes": 0,
+      "runs_count": 1,
+      "median_seconds": 125.66940849999992,
+      "median_prompt_tokens": 7203,
+      "median_completion_tokens": 121
+    },
+    "smart": {
+      "source_chars": 9355,
+      "source_bytes": 9355,
+      "runs": [
+        {
+          "run": 1,
+          "seconds": 40.515738999999485,
+          "prompt_tokens": 2903,
+          "completion_tokens": 128,
+          "response_chars": 447,
+          "response": "```cpp\ninline std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n\n    // Log the number of graph nodes and inputs\n    std::cerr << \"Graph nodes: \" << g.nodeCount() << \", Inputs: \" << g.inputs.size() << std::endl;\n\n    return out;\n}\n```",
+          "extracted_function": "inline std::vector<int32_t> execute(const Graph& g, const std::vector<int32_t>& inputs) {\n    std::vector<int32_t> values(g.nodes.size(), 0);\n    std::vector<int32_t> out(g.outputs.size(), 0);\n    executeInto(g, inputs.data(), inputs.size(), out.data(), values.data());\n\n    // Log the number of graph nodes and inputs\n    std::cerr << \"Graph nodes: \" << g.nodeCount() << \", Inputs: \" << g.inputs.size() << std::endl;\n\n    return out;\n}",
+          "validation": {
+            "label": "smart-run1",
+            "compile_ok": true,
+            "compile_returncode": 0,
+            "compile_output": "test.cpp",
+            "run_ok": true,
+            "behavior_ok": true,
+            "log_output": "Graph nodes: 3, Inputs: 1",
+            "log_nodes": true,
+            "log_inputs": true
+          },
+          "success": true
+        }
+      ],
+      "successes": 1,
+      "runs_count": 1,
+      "median_seconds": 40.515738999999485,
+      "median_prompt_tokens": 2903,
+      "median_completion_tokens": 128
+    }
+  }
+}

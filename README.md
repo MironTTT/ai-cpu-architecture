@@ -143,6 +143,36 @@ Temperature does not just pick the most likely word: `T=0.8` gives varied text,
 For `run.ps1`, exit code 0 requires every task at 100% and a successful check
 against the independent C++ implementation.
 
+### Cache-resident inference and AST navigation
+
+Two experiments test assumptions behind the CPU-native architecture.
+
+- Cache residency: the stage-10 int8 weights are 3.79 MB and fit the 12 MiB L3.
+  With AVX2 kernels, evicting them before every token makes inference 1.52x
+  slower (0.222 to 0.336 ms/token). The float32 model is 14.94 MB and already
+  streams from RAM. With the scalar kernels both variants are compute-bound and
+  cache residency changes the token time by 2 to 3 percent. The requested
+  50 MiB eviction buffer costs 3.6 ms/token and dominates the Fast/Slow total.
+  Details: [docs/cache_residency.md](docs/cache_residency.md).
+- AST navigation: the parser extracted `execute` and its dependency closure
+  (`Graph`, `Node`, `Op`, `arityOf`, `executeInto`) from `graph.h`. A local
+  Qwen2.5-3B model produced a compiling, behavior-preserving edit from the
+  compact context (2,975 prompt tokens, 42.67 s) but changed the return type to
+  `void` and failed to compile from the full file (7,275 prompt tokens,
+  125.47 s). Details: [docs/ast_navigation.md](docs/ast_navigation.md).
+
+Build and run commands:
+
+```powershell
+.\src\cpp\build_cachebench.ps1 -Avx2
+.\src\cpp\cachebench_avx2.exe --variant i8 --tokens 500 --warmup 32 --core 4
+
+.\.venv\Scripts\python.exe src\python\experiments\run_cache_bench.py `
+    --tag avx2 --binary cachebench_avx2.exe --repeats 7 --tokens 500 --core 4
+
+.\.venv\Scripts\python.exe src\python\experiments\run_ast_navigation.py --repeats 1
+```
+
 ## Layout
 
 - `src/cpp/main.cpp`: argument parsing, demo defaults, mode dispatch.
@@ -161,10 +191,14 @@ against the independent C++ implementation.
 - `src/cpp/query.cpp`: `--query` mode, vectors to word.
 - `src/cpp/generate.cpp`: `--generate` mode, Graph-GPT sampling.
 - `src/cpp/bench.cpp`: default multiply mode.
+- `src/cpp/cachebench.cpp`, `src/cpp/build_cachebench.ps1`: cache-residency
+  benchmark for the stage-10 model (scalar and AVX2 builds).
 - `src/cpp/print.cpp`: every console line; the only file that includes
   `<iostream>`.
 - `src/python/diffgraph/`: topology training (PyTorch), concept graphs,
   lexicon, GloVe, MiniLM, Text-to-Concept, Graph-GPT.
+- `src/python/experiments/`: C++ AST parser, cache benchmark runners, and the
+  AST navigation experiment.
 - `src/python/diffgraph/graphgpt.py`: codebook, transition matrices, training
   and export for Graph-GPT.
 - `src/python/diffgraph/statelm.py`: recurrent state, BPTT, gender metric.
@@ -175,8 +209,10 @@ against the independent C++ implementation.
 - `results/graphgpt/deep/`: the same for stage 10, 13 matrices 512×512 and 6
   biases.
 - `results/translate/`: linear layer weights, relation operators, timing.
+- `results/cachebench/`: cache-residency summaries, quality check, buffer sweep.
+- `results/ast_navigation/`: parser report, prompts, model responses, compiler checks.
 - `results/*.json`: machine-readable results.
-- `docs/`: one page per stage.
+- `docs/`: one page per stage plus the cache-residency and AST-navigation reports.
 
 The graph JSON is self-contained. C++ never reads the stored answers and never
 calls Python: it rebuilds the table from the specification and issues its own
