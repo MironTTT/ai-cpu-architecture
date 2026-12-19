@@ -1,0 +1,18 @@
+{
+  "kind": "bare-generate",
+  "backend": "avx2",
+  "model_path": "results/bare/model.bare",
+  "prompt": "once upon a time",
+  "prompt_tokens": 4,
+  "tokens": 12,
+  "hit_eos": true,
+  "seconds": 0.0001052,
+  "tok_per_sec": 114068.441,
+  "ms_per_token": 0.00876666667,
+  "temperature": 0.8,
+  "top_k": 5,
+  "seed": 42,
+  "verify_links": true,
+  "ignore_eos": false,
+  "text": "there was a boy named tim was very happy."
+}

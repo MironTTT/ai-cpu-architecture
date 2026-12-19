@@ -1,0 +1,31 @@
+{
+  "kind": "bare-eval",
+  "backend": "avx2",
+  "model_path": "results/bare/model.bare",
+  "pairs_path": "data/bare/val.txt",
+  "window": 2,
+  "vocab_size": 3624,
+  "metrics": {
+    "pairs": 5000,
+    "with_candidates": 3020,
+    "coverage": 0.604,
+    "top1": 806,
+    "top1_rate": 0.1612,
+    "top5": 1123,
+    "top5_rate": 0.2246,
+    "top1_on_seen": 0.266887417,
+    "top5_on_seen": 0.371854305,
+    "top1_tie_aware": 883,
+    "top1_tie_aware_rate": 0.1766,
+    "top5_tie_aware": 1183,
+    "top5_tie_aware_rate": 0.2366,
+    "mrr": 0.188922043,
+    "mrr_on_seen": 0.31278484,
+    "association_found": 1243,
+    "association_recall": 0.2486,
+    "decode_evaluated": 5000,
+    "decode_link_found": 1243,
+    "decode_correct": 1243,
+    "decode_recall": 0.2486
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx2",
+  "model_path": "results/bare/model.bare",
+  "prompt": "once upon a time",
+  "repeats": 5,
+  "tokens_per_repeat": 500,
+  "total_tokens": 2500,
+  "seconds": 0.000806,
+  "tok_per_sec": 3101736.97,
+  "ms_per_token": 0.0003224,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": false,
+  "sample": "there was a boy named tim was very happy. They all took and a kid the.. And they would always look. When they visited.,. And then he came back the.., the sun was so happy. They all decided the.. And so, they found some pretty, the lady smiled the.. The man took.,,, and she loved to play and saw a rabbit,..,, the bunny was so happy. They felt like. The little boy named timmy. Timmy loved to play outside and jump around a a.. And then she and... The little bird named. And so, they were going and.,.., the bird was going.,.,. The man and continued, the sun went and.. The little girl named lily. She looked inside her house and he had a great pirate. The man took the children.,.. A small rabbit., a little girl was happy. But then, the lady smiled and said, thank you, little crab the...... A good friend. They said. She was scared so. A good friend. They all thanked. The girl was so happy to help her and asked, what are a good time. Her mom said, thank you, little girl named lily. She loved to play with his red the.,. The girl returned. And even the,. A little girl who the, a little girl stepped, the park. The end. As they walked through.,. A small town... A little girl. The girl was so excited that she could look and. A little girl named lily. She looked inside her house and he made a new friend. They all decided., the park. They wanted to go on the head and. A good friend. They all took and the old man said, thank you, lily. She wanted to find out, wait the and a wonderful adventure. They all took the children. The moral is and the toys were. The moral is the. The moral is.,. A little boy named jack. He wanted his....... And so, her mommy tried, a bad cat, but he was so happy and wagged the, the sun started to eat them and,. The little girl was so happy to have a queen, the lady smiled the the.. And then flew,.,.,,, the bunny waited"
+}

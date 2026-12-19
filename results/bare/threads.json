@@ -1,0 +1,36 @@
+{
+  "table_mb": 4,
+  "table_bytes": 4165632,
+  "shards": 64,
+  "bucket_bytes": 576,
+  "slots_per_bucket": 4,
+  "capacity_cells": 28928,
+  "associations": 7232,
+  "updates_per_thread": 4000000,
+  "repeats": 3,
+  "affinity": "one logical CPU per worker when the platform supports it",
+  "notes": "shared_full hashes per update; shared_prepared hoists the hash; owned_prepared assigns each shard to one thread",
+  "modes": {
+    "shared_full": [
+      {"threads": 1, "updates": 4000000, "seconds": 0.196499, "updates_per_sec": 2.03563e+07, "speedup": 1},
+      {"threads": 2, "updates": 8000000, "seconds": 0.33434, "updates_per_sec": 2.39277e+07, "speedup": 1.17544},
+      {"threads": 4, "updates": 16000000, "seconds": 0.402464, "updates_per_sec": 3.97551e+07, "speedup": 1.95296},
+      {"threads": 6, "updates": 24000000, "seconds": 0.44903, "updates_per_sec": 5.34486e+07, "speedup": 2.62565},
+      {"threads": 12, "updates": 48000000, "seconds": 0.508421, "updates_per_sec": 9.441e+07, "speedup": 4.63787}
+    ],
+    "shared_prepared": [
+      {"threads": 1, "updates": 4000000, "seconds": 0.0627033, "updates_per_sec": 6.37925e+07, "speedup": 1},
+      {"threads": 2, "updates": 8000000, "seconds": 0.135404, "updates_per_sec": 5.90824e+07, "speedup": 0.926166},
+      {"threads": 4, "updates": 16000000, "seconds": 0.188481, "updates_per_sec": 8.48891e+07, "speedup": 1.33071},
+      {"threads": 6, "updates": 24000000, "seconds": 0.235203, "updates_per_sec": 1.02039e+08, "speedup": 1.59955},
+      {"threads": 12, "updates": 48000000, "seconds": 0.291308, "updates_per_sec": 1.64774e+08, "speedup": 2.58297}
+    ],
+    "owned_prepared": [
+      {"threads": 1, "updates": 4000000, "seconds": 0.0498872, "updates_per_sec": 8.01809e+07, "speedup": 1},
+      {"threads": 2, "updates": 8000000, "seconds": 0.0455116, "updates_per_sec": 1.75779e+08, "speedup": 2.19229},
+      {"threads": 4, "updates": 16000000, "seconds": 0.0741359, "updates_per_sec": 2.1582e+08, "speedup": 2.69166},
+      {"threads": 6, "updates": 24000000, "seconds": 0.0696407, "updates_per_sec": 3.44626e+08, "speedup": 4.29811},
+      {"threads": 12, "updates": 48000000, "seconds": 0.0761269, "updates_per_sec": 6.30526e+08, "speedup": 7.8638}
+    ]
+  }
+}

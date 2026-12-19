@@ -1,0 +1,16 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx2",
+  "model_path": "results/bare/model.bare",
+  "prompt": "in and",
+  "repeats": 20,
+  "tokens_per_repeat": 30,
+  "total_tokens": 600,
+  "seconds": 0.0002874,
+  "tok_per_sec": 2087682.67,
+  "ms_per_token": 0.000479,
+  "temperature": 0,
+  "top_k": 1,
+  "verify_links": true,
+  "sample": "Started to feel sad, but she knew that he was able to share it with you, lily. She was so happy and said, thank you,"
+}

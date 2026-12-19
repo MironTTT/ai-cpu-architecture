@@ -37,6 +37,14 @@ measured number.
   benchmark runs at 1,534.7 tokens/s. Held-out free-form replies remain generic
   (token F1 0.157), so this is a minimal demo, not a general chatbot. No
   external model is used at inference.
+- BARE prototype: 1024-bit binary hypervectors, a sharded
+  associative table with int16 counts, and a hash codebook on CPU and RAM. A
+  10k-pair TinyStories model trains its update loop in 1.4 ms and reaches
+  16.12% strict held-out top-1 with a 4 MB table. Warmed generation runs at
+  0.95 to 2.09 million tokens/s with link verification. The same split has
+  60.4% context coverage and a unigram top-5 of 24.04%, so this is a memory and
+  locality prototype, not a general language model. Details:
+  [docs/bare.md](docs/bare.md).
 
 What the numbers mean:
 
@@ -232,6 +240,42 @@ Build and run commands:
 .\.venv\Scripts\python.exe code_assistant.py --demo
 ```
 
+### BARE: bitwise associative RAM engine
+
+BARE is a prototype that removes the dense recurrence as well as the gradient.
+It stores 1024-bit binary hypervectors in 576-byte buckets with four cells
+(32-bit context tag, 16-bit target id, int16 count, 128-byte link), hashes a
+context to a shard and bucket, and updates a count or a link locally. Binding is
+XOR; roles are cyclic bit rotations. The hash codebook has eight 12-bit tables
+over 3,624 concepts and verifies candidates with the full Hamming distance.
+
+On a 10k-pair TinyStories next-token task the update loop takes 1.41 ms
+(7.08 million pairs/s) and the model ends with 8,391 live cells in a 4 MB table.
+Training recall is 100% for exact associations and 100% after UNBIND plus
+codebook decode; strict top-1 is 68.71% on the training pairs. Held-out top-1 is
+16.12% and top-5 is 22.46% (23.66% tie-aware), with 60.4% context coverage.
+A unigram baseline reaches 24.04% top-5 on the same pairs, so the bigram memory
+does not improve top-5 on held-out data. Warmed generation with link
+verification runs at 0.95 million tokens/s; greedy continuation of a seen
+context chain runs at 2.09 million tokens/s. These are cache-resident numbers
+with a 4 MB table and are not comparable in quality to the 1,534.7 tokens/s
+chat model.
+
+The sharded table has one atomic flag per shard and no global lock. Owned-shard
+updates scale from 80.2 million updates/s on one thread to 630.5 million on 12
+workers; random shared access reaches 20.4 to 94.4 million updates/s. With 64
+MB tables the working set leaves L3: a prepared link read rises from 17.1 ns at
+4 MB to 58.7 ns, and header prefetch lowers it to 42.2 ns. Details, honest
+limits, and the layer comparison are in [docs/bare.md](docs/bare.md).
+
+Build and run the suite:
+
+```powershell
+.\src\bare\build.ps1
+.\.venv\Scripts\python.exe src\python\bare_prepare.py
+.\.venv\Scripts\python.exe src\python\experiments\run_bare.py
+```
+
 ## Layout
 
 - `src/cpp/main.cpp`: argument parsing, demo defaults, mode dispatch.
@@ -259,6 +303,10 @@ Build and run commands:
   benchmark for the stage-10 model (scalar and AVX2 builds).
 - `src/cpp/print.cpp`: every console line; the only file that includes
   `<iostream>`.
+- `src/bare/`: BARE hypervector kernels, sharded table, model, data loader,
+  benchmarks, CLI, and build script.
+- `src/python/bare_prepare.py`: 10k-pair TinyStories task and vocabulary.
+- `src/python/experiments/run_bare.py`: BARE benchmark suite and summary.
 - `src/python/diffgraph/`: topology training (PyTorch), concept graphs,
   lexicon, GloVe, MiniLM, Text-to-Concept, Graph-GPT.
 - `src/python/experiments/`: C++ AST parser, cache benchmark runners, and the
@@ -277,6 +325,8 @@ Build and run commands:
 - `data/graphgpt/corpus.txt`: TinyStories corpus (1.8 MB).
 - `data/dialog/`: BlendedSkillTalk pairs, synthetic pairs, **corpus.txt**, and
   split statistics.
+- `data/bare/`: 10k-pair vocabulary, train and validation files, and task
+  metadata.
 - `results/graphs/`: trained graphs plus table specifications for C++.
 - `results/graphs/graphgpt-chat.json`: the chat model exported as a diffgraph.
 - `results/graphgpt/`: 3693×512 codebook, matrices, biases, metrics, demo text.
@@ -287,11 +337,14 @@ Build and run commands:
   speed and held-out generation reports.
 - `results/translate/`: linear layer weights, relation operators, timing.
 - `results/cachebench/`: cache-residency summaries, quality check, buffer sweep.
+- `results/bare/`: BARE model, operation, working-set, thread, codebook,
+  generation, and training results with **summary.json**.
 - `results/ast_navigation/`: parser report, prompts, model responses, compiler checks.
 - `results/code_assistant/`: prompts, responses, patched files, compiler logs, demo results.
 - `results/engine_avx2.json`: main-generator timing and token-parity record.
 - `results/*.json`: machine-readable results.
-- `docs/`: one page per stage plus the cache-residency and AST-navigation reports.
+- `docs/`: one page per stage plus the cache-residency, AST-navigation, and
+  BARE reports.
 
 The graph JSON is self-contained. C++ never reads the stored answers and never
 calls Python: it rebuilds the table from the specification and issues its own

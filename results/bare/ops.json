@@ -1,0 +1,40 @@
+{
+  "dim_bits": 1024,
+  "vector_bytes": 128,
+  "repeats": 7,
+  "throughput_ops": 2000000,
+  "latency_ops": 2000000,
+  "cpu_avx2": true,
+  "backends": {
+    "scalar": {
+      "throughput": {
+        "xor": {"ns_per_op": 3.3578, "ops_per_sec": 2.97814e+08, "gbits_per_sec": 304.962},
+        "and": {"ns_per_op": 3.3414, "ops_per_sec": 2.99276e+08, "gbits_per_sec": 306.458},
+        "or": {"ns_per_op": 3.35645, "ops_per_sec": 2.97934e+08, "gbits_per_sec": 305.084},
+        "hamming": {"ns_per_op": 15.7614, "ops_per_sec": 6.34459e+07, "gbits_per_sec": 64.9686},
+        "rotate": {"ns_per_op": 13.3076, "ops_per_sec": 7.51453e+07, "gbits_per_sec": 76.9488}
+      },
+      "latency": {
+        "xor": {"ns_per_op": 5.76835, "ops_per_sec": 1.7336e+08, "gbits_per_sec": 177.52},
+        "and": {"ns_per_op": 5.72015, "ops_per_sec": 1.74821e+08, "gbits_per_sec": 179.016},
+        "or": {"ns_per_op": 5.8006, "ops_per_sec": 1.72396e+08, "gbits_per_sec": 176.533},
+        "rotate": {"ns_per_op": 11.941, "ops_per_sec": 8.37451e+07, "gbits_per_sec": 85.755}
+      }
+    },
+    "avx2": {
+      "throughput": {
+        "xor": {"ns_per_op": 1.79785, "ops_per_sec": 5.5622e+08, "gbits_per_sec": 569.569},
+        "and": {"ns_per_op": 1.7983, "ops_per_sec": 5.56081e+08, "gbits_per_sec": 569.427},
+        "or": {"ns_per_op": 2.00085, "ops_per_sec": 4.99788e+08, "gbits_per_sec": 511.782},
+        "hamming": {"ns_per_op": 4.9514, "ops_per_sec": 2.01963e+08, "gbits_per_sec": 206.81},
+        "rotate": {"ns_per_op": 10.4261, "ops_per_sec": 9.59127e+07, "gbits_per_sec": 98.2146}
+      },
+      "latency": {
+        "xor": {"ns_per_op": 2.26015, "ops_per_sec": 4.42449e+08, "gbits_per_sec": 453.067},
+        "and": {"ns_per_op": 2.23185, "ops_per_sec": 4.48059e+08, "gbits_per_sec": 458.812},
+        "or": {"ns_per_op": 2.22995, "ops_per_sec": 4.48441e+08, "gbits_per_sec": 459.203},
+        "rotate": {"ns_per_op": 9.998, "ops_per_sec": 1.0002e+08, "gbits_per_sec": 102.42}
+      }
+    }
+  }
+}

@@ -1,0 +1,601 @@
+{
+  "selftest": {
+    "checks": 29,
+    "failed": 0,
+    "backend": "avx2",
+    "avx2_compiled": true,
+    "avx2_cpu": true,
+    "failed_checks": []
+  },
+  "selftest_scalar": {
+    "checks": 29,
+    "failed": 0,
+    "backend": "scalar",
+    "avx2_compiled": true,
+    "avx2_cpu": true,
+    "failed_checks": []
+  },
+  "ops": {
+    "scalar": {
+      "throughput": {
+        "xor": {
+          "ns_per_op": 3.3578,
+          "ops_per_sec": 297814000.0,
+          "gbits_per_sec": 304.962
+        },
+        "and": {
+          "ns_per_op": 3.3414,
+          "ops_per_sec": 299276000.0,
+          "gbits_per_sec": 306.458
+        },
+        "or": {
+          "ns_per_op": 3.35645,
+          "ops_per_sec": 297934000.0,
+          "gbits_per_sec": 305.084
+        },
+        "hamming": {
+          "ns_per_op": 15.7614,
+          "ops_per_sec": 63445900.0,
+          "gbits_per_sec": 64.9686
+        },
+        "rotate": {
+          "ns_per_op": 13.3076,
+          "ops_per_sec": 75145300.0,
+          "gbits_per_sec": 76.9488
+        }
+      },
+      "latency": {
+        "xor": {
+          "ns_per_op": 5.76835,
+          "ops_per_sec": 173360000.0,
+          "gbits_per_sec": 177.52
+        },
+        "and": {
+          "ns_per_op": 5.72015,
+          "ops_per_sec": 174821000.0,
+          "gbits_per_sec": 179.016
+        },
+        "or": {
+          "ns_per_op": 5.8006,
+          "ops_per_sec": 172396000.0,
+          "gbits_per_sec": 176.533
+        },
+        "rotate": {
+          "ns_per_op": 11.941,
+          "ops_per_sec": 83745100.0,
+          "gbits_per_sec": 85.755
+        }
+      }
+    },
+    "avx2": {
+      "throughput": {
+        "xor": {
+          "ns_per_op": 1.79785,
+          "ops_per_sec": 556220000.0,
+          "gbits_per_sec": 569.569
+        },
+        "and": {
+          "ns_per_op": 1.7983,
+          "ops_per_sec": 556081000.0,
+          "gbits_per_sec": 569.427
+        },
+        "or": {
+          "ns_per_op": 2.00085,
+          "ops_per_sec": 499788000.0,
+          "gbits_per_sec": 511.782
+        },
+        "hamming": {
+          "ns_per_op": 4.9514,
+          "ops_per_sec": 201963000.0,
+          "gbits_per_sec": 206.81
+        },
+        "rotate": {
+          "ns_per_op": 10.4261,
+          "ops_per_sec": 95912700.0,
+          "gbits_per_sec": 98.2146
+        }
+      },
+      "latency": {
+        "xor": {
+          "ns_per_op": 2.26015,
+          "ops_per_sec": 442449000.0,
+          "gbits_per_sec": 453.067
+        },
+        "and": {
+          "ns_per_op": 2.23185,
+          "ops_per_sec": 448059000.0,
+          "gbits_per_sec": 458.812
+        },
+        "or": {
+          "ns_per_op": 2.22995,
+          "ops_per_sec": 448441000.0,
+          "gbits_per_sec": 459.203
+        },
+        "rotate": {
+          "ns_per_op": 9.998,
+          "ops_per_sec": 100020000.0,
+          "gbits_per_sec": 102.42
+        }
+      }
+    }
+  },
+  "memory": [
+    {
+      "table_mb": 4,
+      "table_bytes": 4165632,
+      "capacity_cells": 28928,
+      "associations": 7232,
+      "load": 0.25,
+      "working_bytes": 6313760,
+      "lookup_full_ns": 357.506,
+      "lookup_link_random_ns": 17.0639,
+      "lookup_link_prefetch_ns": 17.9138,
+      "lookup_link_sorted_ns": 11.6638,
+      "lookup_decode_random_ns": 325.876,
+      "lookup_decode_prefetch_ns": 317.734,
+      "lookup_decode_sorted_ns": 228.711,
+      "update_full_ns": 47.1054,
+      "update_random_ns": 14.3478,
+      "update_prefetch_ns": 16.272,
+      "update_sorted_ns": 11.4792,
+      "sort_ms": 2.8454,
+      "lookup_link_random_ops_per_sec": 58603200.0,
+      "lookup_decode_random_ops_per_sec": 3068650.0,
+      "update_random_ops_per_sec": 69696900.0,
+      "lookup_full_ops_per_sec": 2797160.0,
+      "update_full_ops_per_sec": 21229000.0
+    },
+    {
+      "table_mb": 12,
+      "table_bytes": 12570624,
+      "capacity_cells": 87296,
+      "associations": 21824,
+      "load": 0.25,
+      "working_bytes": 16936736,
+      "lookup_full_ns": 413.824,
+      "lookup_link_random_ns": 22.9874,
+      "lookup_link_prefetch_ns": 20.5688,
+      "lookup_link_sorted_ns": 14.3448,
+      "lookup_decode_random_ns": 375.677,
+      "lookup_decode_prefetch_ns": 365.007,
+      "lookup_decode_sorted_ns": 272.849,
+      "update_full_ns": 105.403,
+      "update_random_ns": 17.3538,
+      "update_prefetch_ns": 17.4759,
+      "update_sorted_ns": 13.5422,
+      "sort_ms": 3.133,
+      "lookup_link_random_ops_per_sec": 43502200.0,
+      "lookup_decode_random_ops_per_sec": 2661860.0,
+      "update_random_ops_per_sec": 57624200.0,
+      "lookup_full_ops_per_sec": 2416480.0,
+      "update_full_ops_per_sec": 9487380.0
+    },
+    {
+      "table_mb": 64,
+      "table_bytes": 67092480,
+      "capacity_cells": 465920,
+      "associations": 116480,
+      "load": 0.25,
+      "working_bytes": 85846304,
+      "lookup_full_ns": 574.35,
+      "lookup_link_random_ns": 58.7433,
+      "lookup_link_prefetch_ns": 42.2089,
+      "lookup_link_sorted_ns": 38.2416,
+      "lookup_decode_random_ns": 504.95,
+      "lookup_decode_prefetch_ns": 425.264,
+      "lookup_decode_sorted_ns": 403.831,
+      "update_full_ns": 115.392,
+      "update_random_ns": 27.4414,
+      "update_prefetch_ns": 21.3348,
+      "update_sorted_ns": 25.9689,
+      "sort_ms": 3.4318,
+      "lookup_link_random_ops_per_sec": 17023200.0,
+      "lookup_decode_random_ops_per_sec": 1980390.0,
+      "update_random_ops_per_sec": 36441300.0,
+      "lookup_full_ops_per_sec": 1741100.0,
+      "update_full_ops_per_sec": 8666150.0
+    }
+  ],
+  "memory_layout": {
+    "bucket_bytes": 576,
+    "slots_per_bucket": 4,
+    "shards": 64,
+    "codebook_concepts": 4096
+  },
+  "threads": {
+    "shared_full": [
+      {
+        "threads": 1,
+        "updates": 4000000,
+        "seconds": 0.196499,
+        "updates_per_sec": 20356300.0,
+        "speedup": 1
+      },
+      {
+        "threads": 2,
+        "updates": 8000000,
+        "seconds": 0.33434,
+        "updates_per_sec": 23927700.0,
+        "speedup": 1.17544
+      },
+      {
+        "threads": 4,
+        "updates": 16000000,
+        "seconds": 0.402464,
+        "updates_per_sec": 39755100.0,
+        "speedup": 1.95296
+      },
+      {
+        "threads": 6,
+        "updates": 24000000,
+        "seconds": 0.44903,
+        "updates_per_sec": 53448600.0,
+        "speedup": 2.62565
+      },
+      {
+        "threads": 12,
+        "updates": 48000000,
+        "seconds": 0.508421,
+        "updates_per_sec": 94410000.0,
+        "speedup": 4.63787
+      }
+    ],
+    "shared_prepared": [
+      {
+        "threads": 1,
+        "updates": 4000000,
+        "seconds": 0.0627033,
+        "updates_per_sec": 63792500.0,
+        "speedup": 1
+      },
+      {
+        "threads": 2,
+        "updates": 8000000,
+        "seconds": 0.135404,
+        "updates_per_sec": 59082400.0,
+        "speedup": 0.926166
+      },
+      {
+        "threads": 4,
+        "updates": 16000000,
+        "seconds": 0.188481,
+        "updates_per_sec": 84889100.0,
+        "speedup": 1.33071
+      },
+      {
+        "threads": 6,
+        "updates": 24000000,
+        "seconds": 0.235203,
+        "updates_per_sec": 102039000.0,
+        "speedup": 1.59955
+      },
+      {
+        "threads": 12,
+        "updates": 48000000,
+        "seconds": 0.291308,
+        "updates_per_sec": 164774000.0,
+        "speedup": 2.58297
+      }
+    ],
+    "owned_prepared": [
+      {
+        "threads": 1,
+        "updates": 4000000,
+        "seconds": 0.0498872,
+        "updates_per_sec": 80180900.0,
+        "speedup": 1
+      },
+      {
+        "threads": 2,
+        "updates": 8000000,
+        "seconds": 0.0455116,
+        "updates_per_sec": 175779000.0,
+        "speedup": 2.19229
+      },
+      {
+        "threads": 4,
+        "updates": 16000000,
+        "seconds": 0.0741359,
+        "updates_per_sec": 215820000.0,
+        "speedup": 2.69166
+      },
+      {
+        "threads": 6,
+        "updates": 24000000,
+        "seconds": 0.0696407,
+        "updates_per_sec": 344626000.0,
+        "speedup": 4.29811
+      },
+      {
+        "threads": 12,
+        "updates": 48000000,
+        "seconds": 0.0761269,
+        "updates_per_sec": 630526000.0,
+        "speedup": 7.8638
+      }
+    ]
+  },
+  "threads_settings": {
+    "table_mb": 4,
+    "shards": 64,
+    "updates_per_thread": 4000000,
+    "repeats": 3
+  },
+  "codebook": {
+    "concepts": 3624,
+    "codebook_bytes": 463872,
+    "index_bytes": 247328,
+    "queries": 256,
+    "hash_search_ns": 247.656,
+    "linear_search_ns": 19247.7,
+    "speedup": 77.7192,
+    "noise": [
+      {
+        "bit_flip_rate": 0,
+        "queries": 256,
+        "hash_top1_recall": 1,
+        "linear_top1_recall": 1,
+        "avg_hash_candidates": 15.2539
+      },
+      {
+        "bit_flip_rate": 0.01,
+        "queries": 256,
+        "hash_top1_recall": 1,
+        "linear_top1_recall": 1,
+        "avg_hash_candidates": 14.3047
+      },
+      {
+        "bit_flip_rate": 0.02,
+        "queries": 256,
+        "hash_top1_recall": 1,
+        "linear_top1_recall": 1,
+        "avg_hash_candidates": 13.4648
+      },
+      {
+        "bit_flip_rate": 0.05,
+        "queries": 256,
+        "hash_top1_recall": 0.996094,
+        "linear_top1_recall": 1,
+        "avg_hash_candidates": 11.6406
+      },
+      {
+        "bit_flip_rate": 0.1,
+        "queries": 256,
+        "hash_top1_recall": 0.929688,
+        "linear_top1_recall": 1,
+        "avg_hash_candidates": 9.11328
+      },
+      {
+        "bit_flip_rate": 0.2,
+        "queries": 256,
+        "hash_top1_recall": 0.433594,
+        "linear_top1_recall": 1,
+        "avg_hash_candidates": 7.41797
+      }
+    ]
+  },
+  "train": {
+    "kind": "bare-train",
+    "backend": "avx2",
+    "seed": 42,
+    "window": 2,
+    "vocab_size": 3624,
+    "table_mb_requested": 4,
+    "table_bytes": 4165632,
+    "bucket_bytes": 576,
+    "slots_per_bucket": 4,
+    "shards": 64,
+    "capacity_cells": 28928,
+    "used_cells": 8391,
+    "load": 0.290064989,
+    "pairs": 10000,
+    "updates_attempted": 10000,
+    "updates_stored": 10000,
+    "load_seconds": 0.0109198,
+    "build_seconds": 0.0024141,
+    "train_seconds": 0.0014128,
+    "updates_per_sec": 7078142.7,
+    "save_seconds": 0.0025976,
+    "total_seconds": 0.0280412,
+    "model_path": "results/bare/model.bare",
+    "train_eval": {
+      "pairs": 10000,
+      "with_candidates": 10000,
+      "coverage": 1,
+      "top1": 6871,
+      "top1_rate": 0.6871,
+      "top5": 9212,
+      "top5_rate": 0.9212,
+      "top1_on_seen": 0.6871,
+      "top5_on_seen": 0.9212,
+      "top1_tie_aware": 8194,
+      "top1_tie_aware_rate": 0.8194,
+      "top5_tie_aware": 9707,
+      "top5_tie_aware_rate": 0.9707,
+      "mrr": 0.788707975,
+      "mrr_on_seen": 0.788707975,
+      "association_found": 10000,
+      "association_recall": 1,
+      "decode_evaluated": 10000,
+      "decode_link_found": 10000,
+      "decode_correct": 10000,
+      "decode_recall": 1
+    },
+    "val_eval": {
+      "pairs": 5000,
+      "with_candidates": 3020,
+      "coverage": 0.604,
+      "top1": 806,
+      "top1_rate": 0.1612,
+      "top5": 1123,
+      "top5_rate": 0.2246,
+      "top1_on_seen": 0.266887417,
+      "top5_on_seen": 0.371854305,
+      "top1_tie_aware": 883,
+      "top1_tie_aware_rate": 0.1766,
+      "top5_tie_aware": 1183,
+      "top5_tie_aware_rate": 0.2366,
+      "mrr": 0.188922043,
+      "mrr_on_seen": 0.31278484,
+      "association_found": 1243,
+      "association_recall": 0.2486,
+      "decode_evaluated": 5000,
+      "decode_link_found": 1243,
+      "decode_correct": 1243,
+      "decode_recall": 0.2486
+    },
+    "reference_chat_training": {
+      "train_seconds": 1450.7,
+      "epochs": 14,
+      "training_tokens_presentations": 13483344,
+      "parameters": 7699969,
+      "note": "GPU RTX 3050 run from the previous chat stage; 10k next-token pairs once are not a like-for-like replacement"
+    }
+  },
+  "eval_train": {
+    "kind": "bare-eval",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "pairs_path": "data/bare/train.txt",
+    "window": 2,
+    "vocab_size": 3624,
+    "metrics": {
+      "pairs": 10000,
+      "with_candidates": 10000,
+      "coverage": 1,
+      "top1": 6871,
+      "top1_rate": 0.6871,
+      "top5": 9212,
+      "top5_rate": 0.9212,
+      "top1_on_seen": 0.6871,
+      "top5_on_seen": 0.9212,
+      "top1_tie_aware": 8194,
+      "top1_tie_aware_rate": 0.8194,
+      "top5_tie_aware": 9707,
+      "top5_tie_aware_rate": 0.9707,
+      "mrr": 0.788707975,
+      "mrr_on_seen": 0.788707975,
+      "association_found": 10000,
+      "association_recall": 1,
+      "decode_evaluated": 10000,
+      "decode_link_found": 10000,
+      "decode_correct": 10000,
+      "decode_recall": 1
+    }
+  },
+  "eval_val": {
+    "kind": "bare-eval",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "pairs_path": "data/bare/val.txt",
+    "window": 2,
+    "vocab_size": 3624,
+    "metrics": {
+      "pairs": 5000,
+      "with_candidates": 3020,
+      "coverage": 0.604,
+      "top1": 806,
+      "top1_rate": 0.1612,
+      "top5": 1123,
+      "top5_rate": 0.2246,
+      "top1_on_seen": 0.266887417,
+      "top5_on_seen": 0.371854305,
+      "top1_tie_aware": 883,
+      "top1_tie_aware_rate": 0.1766,
+      "top5_tie_aware": 1183,
+      "top5_tie_aware_rate": 0.2366,
+      "mrr": 0.188922043,
+      "mrr_on_seen": 0.31278484,
+      "association_found": 1243,
+      "association_recall": 0.2486,
+      "decode_evaluated": 5000,
+      "decode_link_found": 1243,
+      "decode_correct": 1243,
+      "decode_recall": 0.2486
+    }
+  },
+  "generation": {
+    "kind": "bare-generate",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "prompt": "once upon a time",
+    "prompt_tokens": 4,
+    "tokens": 12,
+    "hit_eos": true,
+    "seconds": 0.0001052,
+    "tok_per_sec": 114068.441,
+    "ms_per_token": 0.00876666667,
+    "temperature": 0.8,
+    "top_k": 5,
+    "seed": 42,
+    "verify_links": true,
+    "ignore_eos": false,
+    "text": "there was a boy named tim was very happy."
+  },
+  "generation_chain": {
+    "kind": "bare-generate",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "prompt": "in and",
+    "prompt_tokens": 2,
+    "tokens": 30,
+    "hit_eos": false,
+    "seconds": 0.0001019,
+    "tok_per_sec": 294406.281,
+    "ms_per_token": 0.00339666667,
+    "temperature": 0,
+    "top_k": 1,
+    "seed": 42,
+    "verify_links": true,
+    "ignore_eos": true,
+    "text": "Started to feel sad, but she knew that he was able to share it with you, lily. She was so happy and said, thank you,"
+  },
+  "bench_gen": {
+    "kind": "bare-bench-gen",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "prompt": "once upon a time",
+    "repeats": 5,
+    "tokens_per_repeat": 500,
+    "total_tokens": 2500,
+    "seconds": 0.0026304,
+    "tok_per_sec": 950425.791,
+    "ms_per_token": 0.00105216,
+    "temperature": 0.8,
+    "top_k": 5,
+    "verify_links": true,
+    "sample": "there was a boy named tim was very happy. They all took and a kid the.. And they would always look. When they visited.,. And then he came back the.., the sun was so happy. They all decided the.. And so, they found some pretty, the lady smiled the.. The man took.,,, and she loved to play and saw a rabbit,..,, the bunny was so happy. They felt like. The little boy named timmy. Timmy loved to play outside and jump around a a.. And then she and... The little bird named. And so, they were going and.,.., the bird was going.,.,. The man and continued, the sun went and.. The little girl named lily. She looked inside her house and he had a great pirate. The man took the children.,.. A small rabbit., a little girl was happy. But then, the lady smiled and said, thank you, little crab the...... A good friend. They said. She was scared so. A good friend. They all thanked. The girl was so happy to help her and asked, what are a good time. Her mom said, thank you, little girl named lily. She loved to play with his red the.,. The girl returned. And even the,. A little girl who the, a little girl stepped, the park. The end. As they walked through.,. A small town... A little girl. The girl was so excited that she could look and. A little girl named lily. She looked inside her house and he made a new friend. They all decided., the park. They wanted to go on the head and. A good friend. They all took and the old man said, thank you, lily. She wanted to find out, wait the and a wonderful adventure. They all took the children. The moral is and the toys were. The moral is the. The moral is.,. A little boy named jack. He wanted his....... And so, her mommy tried, a bad cat, but he was so happy and wagged the, the sun started to eat them and,. The little girl was so happy to have a queen, the lady smiled the the.. And then flew,.,.,,, the bunny waited"
+  },
+  "bench_gen_noverify": {
+    "kind": "bare-bench-gen",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "prompt": "once upon a time",
+    "repeats": 5,
+    "tokens_per_repeat": 500,
+    "total_tokens": 2500,
+    "seconds": 0.000806,
+    "tok_per_sec": 3101736.97,
+    "ms_per_token": 0.0003224,
+    "temperature": 0.8,
+    "top_k": 5,
+    "verify_links": false,
+    "sample": "there was a boy named tim was very happy. They all took and a kid the.. And they would always look. When they visited.,. And then he came back the.., the sun was so happy. They all decided the.. And so, they found some pretty, the lady smiled the.. The man took.,,, and she loved to play and saw a rabbit,..,, the bunny was so happy. They felt like. The little boy named timmy. Timmy loved to play outside and jump around a a.. And then she and... The little bird named. And so, they were going and.,.., the bird was going.,.,. The man and continued, the sun went and.. The little girl named lily. She looked inside her house and he had a great pirate. The man took the children.,.. A small rabbit., a little girl was happy. But then, the lady smiled and said, thank you, little crab the...... A good friend. They said. She was scared so. A good friend. They all thanked. The girl was so happy to help her and asked, what are a good time. Her mom said, thank you, little girl named lily. She loved to play with his red the.,. The girl returned. And even the,. A little girl who the, a little girl stepped, the park. The end. As they walked through.,. A small town... A little girl. The girl was so excited that she could look and. A little girl named lily. She looked inside her house and he made a new friend. They all decided., the park. They wanted to go on the head and. A good friend. They all took and the old man said, thank you, lily. She wanted to find out, wait the and a wonderful adventure. They all took the children. The moral is and the toys were. The moral is the. The moral is.,. A little boy named jack. He wanted his....... And so, her mommy tried, a bad cat, but he was so happy and wagged the, the sun started to eat them and,. The little girl was so happy to have a queen, the lady smiled the the.. And then flew,.,.,,, the bunny waited"
+  },
+  "bench_gen_chain": {
+    "kind": "bare-bench-gen",
+    "backend": "avx2",
+    "model_path": "results/bare/model.bare",
+    "prompt": "in and",
+    "repeats": 20,
+    "tokens_per_repeat": 30,
+    "total_tokens": 600,
+    "seconds": 0.0002874,
+    "tok_per_sec": 2087682.67,
+    "ms_per_token": 0.000479,
+    "temperature": 0,
+    "top_k": 1,
+    "verify_links": true,
+    "sample": "Started to feel sad, but she knew that he was able to share it with you, lily. She was so happy and said, thank you,"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "concepts": 3624,
+  "codebook_bytes": 463872,
+  "index_bytes": 247328,
+  "queries": 256,
+  "hash_search_ns": 247.656,
+  "linear_search_ns": 19247.7,
+  "speedup": 77.7192,
+  "noise": [
+    {"bit_flip_rate": 0, "queries": 256, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 15.2539},
+    {"bit_flip_rate": 0.01, "queries": 256, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 14.3047},
+    {"bit_flip_rate": 0.02, "queries": 256, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 13.4648},
+    {"bit_flip_rate": 0.05, "queries": 256, "hash_top1_recall": 0.996094, "linear_top1_recall": 1, "avg_hash_candidates": 11.6406},
+    {"bit_flip_rate": 0.1, "queries": 256, "hash_top1_recall": 0.929688, "linear_top1_recall": 1, "avg_hash_candidates": 9.11328},
+    {"bit_flip_rate": 0.2, "queries": 256, "hash_top1_recall": 0.433594, "linear_top1_recall": 1, "avg_hash_candidates": 7.41797}
+  ]
+}

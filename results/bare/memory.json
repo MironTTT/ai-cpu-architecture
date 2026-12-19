@@ -1,0 +1,18 @@
+{
+  "dim_bits": 1024,
+  "bucket_bytes": 576,
+  "slots_per_bucket": 4,
+  "shards": 64,
+  "query_stream": 65536,
+  "prefetch_batch": 64,
+  "prefetch_target": "first bucket header only (64 bytes)",
+  "prepared_note": "lookup_link_*, lookup_decode_* and update_random/prefetch/sorted use precomputed locations; lookup_full_ns and update_full_ns hash each call",
+  "codebook_concepts": 4096,
+  "codebook_bytes": 524288,
+  "codebook_index_bytes": 262432,
+  "results": [
+    {"table_mb": 4, "table_bytes": 4165632, "capacity_cells": 28928, "associations": 7232, "load": 0.25, "working_bytes": 6313760, "lookup_full_ns": 357.506, "lookup_link_random_ns": 17.0639, "lookup_link_prefetch_ns": 17.9138, "lookup_link_sorted_ns": 11.6638, "lookup_decode_random_ns": 325.876, "lookup_decode_prefetch_ns": 317.734, "lookup_decode_sorted_ns": 228.711, "update_full_ns": 47.1054, "update_random_ns": 14.3478, "update_prefetch_ns": 16.272, "update_sorted_ns": 11.4792, "sort_ms": 2.8454, "lookup_link_random_ops_per_sec": 5.86032e+07, "lookup_decode_random_ops_per_sec": 3.06865e+06, "update_random_ops_per_sec": 6.96969e+07, "lookup_full_ops_per_sec": 2.79716e+06, "update_full_ops_per_sec": 2.1229e+07},
+    {"table_mb": 12, "table_bytes": 12570624, "capacity_cells": 87296, "associations": 21824, "load": 0.25, "working_bytes": 16936736, "lookup_full_ns": 413.824, "lookup_link_random_ns": 22.9874, "lookup_link_prefetch_ns": 20.5688, "lookup_link_sorted_ns": 14.3448, "lookup_decode_random_ns": 375.677, "lookup_decode_prefetch_ns": 365.007, "lookup_decode_sorted_ns": 272.849, "update_full_ns": 105.403, "update_random_ns": 17.3538, "update_prefetch_ns": 17.4759, "update_sorted_ns": 13.5422, "sort_ms": 3.133, "lookup_link_random_ops_per_sec": 4.35022e+07, "lookup_decode_random_ops_per_sec": 2.66186e+06, "update_random_ops_per_sec": 5.76242e+07, "lookup_full_ops_per_sec": 2.41648e+06, "update_full_ops_per_sec": 9.48738e+06},
+    {"table_mb": 64, "table_bytes": 67092480, "capacity_cells": 465920, "associations": 116480, "load": 0.25, "working_bytes": 85846304, "lookup_full_ns": 574.35, "lookup_link_random_ns": 58.7433, "lookup_link_prefetch_ns": 42.2089, "lookup_link_sorted_ns": 38.2416, "lookup_decode_random_ns": 504.95, "lookup_decode_prefetch_ns": 425.264, "lookup_decode_sorted_ns": 403.831, "update_full_ns": 115.392, "update_random_ns": 27.4414, "update_prefetch_ns": 21.3348, "update_sorted_ns": 25.9689, "sort_ms": 3.4318, "lookup_link_random_ops_per_sec": 1.70232e+07, "lookup_decode_random_ops_per_sec": 1.98039e+06, "update_random_ops_per_sec": 3.64413e+07, "lookup_full_ops_per_sec": 1.7411e+06, "update_full_ops_per_sec": 8.66615e+06}
+  ]
+}

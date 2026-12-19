@@ -1,0 +1,18 @@
+{
+  "kind": "bare-generate",
+  "backend": "avx2",
+  "model_path": "results/bare/model.bare",
+  "prompt": "in and",
+  "prompt_tokens": 2,
+  "tokens": 30,
+  "hit_eos": false,
+  "seconds": 0.0001019,
+  "tok_per_sec": 294406.281,
+  "ms_per_token": 0.00339666667,
+  "temperature": 0,
+  "top_k": 1,
+  "seed": 42,
+  "verify_links": true,
+  "ignore_eos": true,
+  "text": "Started to feel sad, but she knew that he was able to share it with you, lily. She was so happy and said, thank you,"
+}
