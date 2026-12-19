@@ -1,0 +1,17 @@
+{
+  "kind": "bare-fuzzy-latency",
+  "backend": "avx2",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-word.bare",
+  "pairs_path": "E:\\PythonProjects\\ai-cpu-architecture\\data\\bare_k8\\val.txt",
+  "queries": 1000,
+  "repeats": 7,
+  "context_ns": 516.1,
+  "lsh_query_ns": 3680,
+  "soft_query_ns": 4822.2,
+  "pipeline_ns": 5495.4,
+  "pipeline_tok_per_sec": 181970.375,
+  "top_m": 32,
+  "lsh_tables": 12,
+  "lsh_key_bits": 13,
+  "last_lsh_candidates": 35
+}

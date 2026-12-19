@@ -1,0 +1,21 @@
+{
+  "kind": "bare-generate",
+  "backend": "avx2",
+  "context_mode": "bundle",
+  "codebook": "word",
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-word.bare",
+  "prompt": "once upon a time",
+  "prompt_tokens": 4,
+  "tokens": 40,
+  "hit_eos": false,
+  "seconds": 0.0005376,
+  "tok_per_sec": 74404.7619,
+  "ms_per_token": 0.01344,
+  "temperature": 0.8,
+  "top_k": 5,
+  "seed": 42,
+  "verify_links": true,
+  "ignore_eos": false,
+  "text": "He had a little girl named lily. She was so excited! She wanted to play with a smile and said, lily was very sad that he liked to the store to see who wanted to play"
+}

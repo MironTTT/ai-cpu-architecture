@@ -1,0 +1,19 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx2",
+  "context_mode": "bundle",
+  "codebook": "char",
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-char.bare",
+  "prompt": "once upon a time",
+  "repeats": 5,
+  "tokens_per_repeat": 500,
+  "total_tokens": 2500,
+  "seconds": 0.0247098,
+  "tok_per_sec": 101174.433,
+  "ms_per_token": 0.00988392,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "she heard a funny. He was a little girl named lily. Lily. He had a big pebble. He was so happy that he dropped to be the, they were the, the little girl named lily. She was very sad. The girl named. She wanted to play in the garden and said, wow, you can, the little girl named. She was so excited. She was sad and said, he was so excited that he was so happy that he was the the bird and said, the little boy said, and she had a great. He decided to play. He had to play with his friends. They wanted to play with his new a and a lot the little girl named lily. She loved to play with his mom and said, mommy, you have. She was very nice. She was so happy with the old. They were very happy and said, the little girl was so happy and he was so much fun. He liked, she was very excited to see. The little boy and put, she was so happy and decided to take a big, but she saw the little girl named timmy. He was very nice. Lily was so happy and said, and she wanted to the the man the little boy said, but he saw. The end. The little girl named. The little girl named and the animals, but she was very patient, but he saw a little boy named, but it. He saw a big slide the old and the toys, lily was so happy and decided to take the. He had to the the girl was so happy, and she was scared and she was very sad, so much the man with it was a wonderful to. She wanted to the. The end the girl named, lily was a little girl named lily. She wanted to play with his mom and the park, and she loved to play and daddy the sky. The little girl was so happy that he had never, they were happy to see to be the. He looked at the park. They went to a the man. The little girl named and the car with a little girl named the end, she wanted to go for her mom and said, the little girl was so happy and said, the bird who and said, the little girl named lily was so excited. She loved to take the and ran to the park with her mom and said, she felt very sad to help. He had a wonderful, they played together the little girl named, but she had"
+}

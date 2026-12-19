@@ -1,0 +1,21 @@
+{
+  "concepts": 3624,
+  "codebook_bytes": 463872,
+  "index_bytes": 989024,
+  "index_tables": 32,
+  "index_key_bits": 12,
+  "noise_max_rate": 0.30,
+  "queries": 512,
+  "hash_search_ns": 1539.84,
+  "linear_search_ns": 21075.2,
+  "speedup": 13.6866,
+  "noise": [
+    {"bit_flip_rate": 0, "queries": 512, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 84.127},
+    {"bit_flip_rate": 0.01, "queries": 512, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 79.5312},
+    {"bit_flip_rate": 0.02, "queries": 512, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 75.5234},
+    {"bit_flip_rate": 0.05, "queries": 512, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 65.0215},
+    {"bit_flip_rate": 0.1, "queries": 512, "hash_top1_recall": 0.998047, "linear_top1_recall": 1, "avg_hash_candidates": 53.0957},
+    {"bit_flip_rate": 0.2, "queries": 512, "hash_top1_recall": 0.873047, "linear_top1_recall": 1, "avg_hash_candidates": 40.0684},
+    {"bit_flip_rate": 0.3, "queries": 512, "hash_top1_recall": 0.335938, "linear_top1_recall": 1, "avg_hash_candidates": 33.5254}
+  ]
+}

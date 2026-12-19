@@ -13,6 +13,12 @@ narrow version of that claim and also show where it stops: a 10k-pair bigram
 model does not generalize like the 7.7M-parameter chat model from the previous
 stage.
 
+The next stage, [bare_fuzzy.md](bare_fuzzy.md), replaces exact context
+addressing with a composite context, a character codebook, fuzzy memory and
+soft resonance. On its 8-token-window split the fuzzy model reaches 20.74%
+held-out top-1 and 42.34% top-5, against 13.74% and 20.52% for the exact bigram
+on the same rows. The numbers on this page describe the exact prototype.
+
 Reference numbers for that chat stage are taken from
 [chat_gpt.md](chat_gpt.md): 1,450.7 s of training on an RTX 3050, 963,096
 training tokens over 14 epochs, 7,699,969 parameters, and 1,534.7 tokens/s CPU
@@ -173,7 +179,9 @@ three-copy byte ring, loads rotated 256-bit chunks, and applies the remaining
 zero to seven bits with 64-bit lane shifts. It is about 28 percent faster in
 throughput and 16 percent lower latency than scalar on this CPU. The scalar and
 AVX2 kernels are checked against each other for every shift 0 to 1023 and for
-all five operations in `selftest`; both backends pass 29 checks.
+all five operations in `selftest`; the current selftest passes 45 checks on
+both backends, of which 29 cover the original hypervector kernels and exact
+memory and 16 cover the fuzzy stage.
 
 ### The 10k-pair task
 

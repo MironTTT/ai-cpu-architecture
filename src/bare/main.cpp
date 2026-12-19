@@ -97,6 +97,80 @@ std::vector<int> intList(const Parsed& p, const std::string& name, const std::st
     return out;
 }
 
+ContextMode parseContextMode(const std::string& text) {
+    if (text == "exact" || text == "bigram") return ContextMode::Exact;
+    if (text == "bundle" || text == "vsa") return ContextMode::Bundle;
+    if (text == "xor") return ContextMode::Xor;
+    throw std::runtime_error("invalid --context-mode: " + text);
+}
+
+CodebookKind parseCodebookKind(const std::string& text) {
+    if (text == "word") return CodebookKind::Word;
+    if (text == "char" || text == "subword") return CodebookKind::Char;
+    throw std::runtime_error("invalid --codebook: " + text);
+}
+
+const char* contextModeName(ContextMode mode) {
+    switch (mode) {
+        case ContextMode::Exact: return "exact";
+        case ContextMode::Bundle: return "bundle";
+        case ContextMode::Xor: return "xor";
+    }
+    return "unknown";
+}
+
+const char* codebookKindName(CodebookKind kind) {
+    return kind == CodebookKind::Char ? "char" : "word";
+}
+
+std::vector<uint16_t> parseWeights(const std::string& text) {
+    std::vector<uint16_t> out;
+    std::stringstream ss(text);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        if (item.empty()) continue;
+        size_t used = 0;
+        const int value = std::stoi(item, &used);
+        if (used != item.size() || value < 1 || value > 65535) {
+            throw std::runtime_error("invalid context weight: " + item);
+        }
+        out.push_back(static_cast<uint16_t>(value));
+    }
+    return out;
+}
+
+ModelOptions parseModelOptions(const Parsed& p) {
+    ModelOptions o;
+    o.window = intValue(p, "--window", 2);
+    o.seed = u64Value(p, "--seed", 42);
+    o.tableMB = intValue(p, "--table-mb", 4);
+    o.shards = intValue(p, "--shards", 64);
+    o.contextMode = parseContextMode(value(p, "--context-mode", "exact"));
+    o.codebookKind = parseCodebookKind(value(p, "--codebook", "word"));
+    o.contextWindow = intValue(p, "--context-window", o.window);
+    const std::string weights = value(p, "--weights", "");
+    if (!weights.empty()) o.weights = parseWeights(weights);
+    const std::string memory = value(p, "--memory", "auto");
+    if (memory == "auto") o.fuzzy = o.contextMode != ContextMode::Exact;
+    else if (memory == "fuzzy") o.fuzzy = true;
+    else if (memory == "exact") o.fuzzy = false;
+    else throw std::runtime_error("invalid --memory: " + memory);
+    o.lshTables = intValue(p, "--lsh-tables", 12);
+    o.lshKeyBits = intValue(p, "--lsh-key-bits", 13);
+    o.neighbors = intValue(p, "--neighbors", 4);
+    o.radiusBits = intValue(p, "--radius", 384);
+    o.topM = intValue(p, "--top-m", 32);
+    o.beta = doubleValue(p, "--beta", 0.02);
+    o.priorScale = doubleValue(p, "--prior", 0.01);
+    o.priorTop = intValue(p, "--prior-top", 16);
+    o.maxDist = intValue(p, "--max-dist", o.fuzzy ? 512 : kDecodeMaxDist);
+    const int defaultCodebookTables = o.fuzzy ? kDefaultCodebookTables : kCodebookTables;
+    o.codebookTables = intValue(p, "--codebook-tables", defaultCodebookTables);
+    o.codebookKeyBits = intValue(p, "--codebook-key-bits", kDefaultCodebookKeyBits);
+    o.charN = intValue(p, "--char-n", 3);
+    return o;
+}
+
 std::string jsonEscape(const std::string& text) {
     std::string out;
     out.reserve(text.size() + 8);
@@ -140,59 +214,87 @@ struct EvalMetrics {
 };
 
 // Ranking uses the int16 counts read from memory cells. Links are verified
-// separately through UNBIND and the hash codebook.
+// separately through UNBIND and the hash codebook. The fuzzy path ranks soft
+// candidates that already include the recency-weighted resonance score.
 EvalMetrics evaluate(BareModel& model, const PairSet& pairs, size_t decodeLimit) {
     EvalMetrics m;
     m.pairs = pairs.count;
     std::vector<Candidate> raw;
+    std::vector<SoftCandidate> soft;
     std::vector<std::pair<uint16_t, uint32_t>> aggregated;
     HV ctx;
     for (size_t i = 0; i < pairs.count; ++i) {
         model.contextVector(pairs.context(i), ctx);
-        raw.clear();
-        model.query(ctx, raw);
-        aggregated.clear();
-        for (const Candidate& c : raw) {
-            if (c.target < kEos || c.target >= model.vocabSize()) continue;
-            aggregated.emplace_back(c.target, c.count);
-        }
-        std::sort(aggregated.begin(), aggregated.end(),
-                  [](const auto& a, const auto& b) { return a.first < b.first; });
-        std::vector<std::pair<uint16_t, uint32_t>> merged;
-        for (const auto& entry : aggregated) {
-            if (!merged.empty() && merged.back().first == entry.first) {
-                merged.back().second += entry.second;
-            } else {
-                merged.push_back(entry);
-            }
-        }
-        std::sort(merged.begin(), merged.end(), [](const auto& a, const auto& b) {
-            if (a.second != b.second) return a.second > b.second;
-            return a.first < b.first;
-        });
         const uint16_t target = pairs.target(i);
-        size_t rank = merged.size();
-        for (size_t r = 0; r < merged.size(); ++r) {
-            if (merged[r].first == target) {
-                rank = r;
-                break;
+        if (model.fuzzyMode()) {
+            model.querySoft(ctx, soft);
+            size_t rank = soft.size();
+            size_t allowedCount = 0;
+            bool evidence = false;
+            for (const SoftCandidate& c : soft) {
+                if (c.target < kEos || c.target >= model.vocabSize()) continue;
+                if (c.support > 0) evidence = true;
+                if (c.target == target && rank == soft.size()) rank = allowedCount;
+                ++allowedCount;
             }
-        }
-        if (!merged.empty()) ++m.withCandidates;
-        if (rank < merged.size()) {
-            m.mrr += 1.0 / static_cast<double>(rank + 1);
-            if (rank == 0) ++m.top1;
-            if (rank < 5) ++m.top5;
-            const uint32_t targetCount = merged[rank].second;
-            size_t higher = 0;
-            for (const auto& entry : merged) {
-                if (entry.second > targetCount) ++higher;
-                else break;
+            if (evidence) ++m.withCandidates;
+            if (rank < allowedCount) {
+                m.mrr += 1.0 / static_cast<double>(rank + 1);
+                if (rank == 0) {
+                    ++m.top1;
+                    ++m.top1Tie;
+                }
+                if (rank < 5) {
+                    ++m.top5;
+                    ++m.top5Tie;
+                }
             }
-            if (higher == 0) ++m.top1Tie;
-            if (higher < 5) ++m.top5Tie;
+            if (model.exactAssociation(ctx, target)) ++m.associationFound;
+        } else {
+            raw.clear();
+            model.query(ctx, raw);
+            aggregated.clear();
+            for (const Candidate& c : raw) {
+                if (c.target < kEos || c.target >= model.vocabSize()) continue;
+                aggregated.emplace_back(c.target, c.count);
+            }
+            std::sort(aggregated.begin(), aggregated.end(),
+                      [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::vector<std::pair<uint16_t, uint32_t>> merged;
+            for (const auto& entry : aggregated) {
+                if (!merged.empty() && merged.back().first == entry.first) {
+                    merged.back().second += entry.second;
+                } else {
+                    merged.push_back(entry);
+                }
+            }
+            std::sort(merged.begin(), merged.end(), [](const auto& a, const auto& b) {
+                if (a.second != b.second) return a.second > b.second;
+                return a.first < b.first;
+            });
+            size_t rank = merged.size();
+            for (size_t r = 0; r < merged.size(); ++r) {
+                if (merged[r].first == target) {
+                    rank = r;
+                    break;
+                }
+            }
+            if (!merged.empty()) ++m.withCandidates;
+            if (rank < merged.size()) {
+                m.mrr += 1.0 / static_cast<double>(rank + 1);
+                if (rank == 0) ++m.top1;
+                if (rank < 5) ++m.top5;
+                const uint32_t targetCount = merged[rank].second;
+                size_t higher = 0;
+                for (const auto& entry : merged) {
+                    if (entry.second > targetCount) ++higher;
+                    else break;
+                }
+                if (higher == 0) ++m.top1Tie;
+                if (higher < 5) ++m.top5Tie;
+            }
+            if (model.memory().lookup(ctx, target)) ++m.associationFound;
         }
-        if (model.memory().lookup(ctx, target)) ++m.associationFound;
         if (decodeLimit == 0 || m.decodeEvaluated < decodeLimit) {
             DecodeResult dr;
             const bool linkFound = model.decode(ctx, target, dr);
@@ -409,6 +511,79 @@ int runSelfTest(const std::string& outPath) {
         check(model.memory().lookup(ctx, 6, &count) && count == 1, "count_after_decrement");
     }
 
+    {
+        Vocabulary fv;
+        fv.words = {"<pad>", "<bos>", "<unk>", "<eos>", "the", "cat", "sat", "on",
+                    "mat", "dog", "there", "theater"};
+        fv.buildIndex();
+        ModelOptions fo;
+        fo.window = 4;
+        fo.contextWindow = 4;
+        fo.contextMode = ContextMode::Bundle;
+        fo.codebookKind = CodebookKind::Word;
+        fo.fuzzy = true;
+        fo.tableMB = 1;
+        fo.shards = 16;
+        fo.seed = 0xB0A5EULL;
+        fo.lshTables = 16;
+        fo.lshKeyBits = 10;
+        fo.neighbors = 4;
+        fo.radiusBits = 400;
+        fo.topM = 16;
+        fo.beta = 0.02;
+        fo.priorScale = 0.01;
+        fo.maxDist = 512;
+        fo.codebookTables = 8;
+        fo.codebookKeyBits = 12;
+        BareModel fm;
+        std::string ferror;
+        const bool finit = fm.init(fv, fo, ferror);
+        check(finit, "fuzzy_init");
+        if (finit) {
+            const uint16_t c1[4] = {4, 5, 6, 7};
+            const uint16_t c2[4] = {5, 6, 7, 8};
+            check(fm.updatePair(c1, 8), "fuzzy_update_1");
+            check(fm.updatePair(c1, 8), "fuzzy_update_1_again");
+            check(fm.updatePair(c2, 9), "fuzzy_update_2");
+            check(fm.fuzzy().size() == 2, "fuzzy_cells");
+            check(fm.fuzzyInserted() == 2 && fm.fuzzyExactHits() == 1, "fuzzy_update_stats");
+            HV fctx;
+            fm.contextVector(c1, fctx);
+            std::vector<FuzzyHit> hits;
+            fm.fuzzy().query(fctx, 4, hits);
+            check(!hits.empty() && hits[0].dist == 0 && hits[0].target == 8,
+                  "fuzzy_exact_retrieval");
+            check(fm.exactAssociation(fctx, 8), "fuzzy_exact_association");
+            std::vector<SoftCandidate> soft;
+            fm.querySoft(fctx, soft);
+            check(!soft.empty() && soft[0].target == 8, "fuzzy_soft_top1");
+            check(!soft.empty() && soft[0].support > 0, "fuzzy_soft_support");
+            check(fm.updatePair(c1, 9), "fuzzy_update_alt");
+            check(fm.fuzzy().size() == 3, "fuzzy_alt_cell");
+            const Generation fg = fm.generate(std::vector<uint16_t>{4, 5, 6, 7}, 1, 0.0, 1,
+                                              42, true, true);
+            check(fg.steps == 1 && fg.tokens[0] == 8, "fuzzy_generate_greedy");
+
+            ModelOptions co = fo;
+            co.codebookKind = CodebookKind::Char;
+            BareModel cm;
+            std::string cerr;
+            const bool cinit = cm.init(fv, co, cerr);
+            check(cinit, "char_codebook_init");
+            if (cinit) {
+                bool exactAll = true;
+                for (size_t id = 0; id < fv.words.size(); ++id) {
+                    const HashCodebook::Result r =
+                        cm.index().searchLinear(cm.codebook()[id]);
+                    if (r.id != static_cast<int>(id)) exactAll = false;
+                }
+                check(exactAll, "char_codebook_self");
+                check(hv::hamming(cm.codebook()[4], cm.codebook()[10]) < 480,
+                      "char_codebook_shared_ngrams");
+            }
+        }
+    }
+
     for (const std::string& name : failed) std::cout << "[selftest] failed=" << name << "\n";
     std::cout << "[selftest] checks=" << checks << " failed=" << failures
               << " backend=" << hv::backendName() << "\n";
@@ -436,10 +611,9 @@ int runTrain(const Parsed& p) {
     const std::string valPath = value(p, "--val", "data/bare/val.txt");
     const std::string modelPath = value(p, "--model", "results/bare/model.bare");
     const std::string jsonPath = value(p, "--json", "results/bare/train.json");
-    const int window = intValue(p, "--window", 2);
-    const int tableMB = intValue(p, "--table-mb", 4);
-    const int shards = intValue(p, "--shards", 64);
-    const uint64_t seed = u64Value(p, "--seed", 42);
+    const ModelOptions options = parseModelOptions(p);
+    const int window = options.window;
+    const uint64_t seed = options.seed;
     const size_t decodeLimit = static_cast<size_t>(std::max(0, intValue(p, "--decode-limit", 0)));
 
     const auto totalStart = Clock::now();
@@ -462,7 +636,7 @@ int runTrain(const Parsed& p) {
     BareModel model;
     std::string error;
     const auto buildStart = Clock::now();
-    if (!model.init(vocab, window, seed, tableMB, shards, error)) {
+    if (!model.init(vocab, options, error)) {
         throw std::runtime_error("model init failed: " + error);
     }
     const double buildSeconds = secondsSince(buildStart);
@@ -486,14 +660,26 @@ int runTrain(const Parsed& p) {
     const double saveSeconds = secondsSince(saveStart);
     const double totalSeconds = secondsSince(totalStart);
 
+    const size_t usedCells = model.fuzzyMode() ? model.fuzzy().size()
+                                               : model.memory().usedCells();
+    const size_t capacityCells = model.fuzzyMode() ? model.fuzzy().capacity()
+                                                   : model.memory().capacityCells();
+    const size_t memoryBytes = model.fuzzyMode() ? model.fuzzy().memoryBytes()
+                                                 : model.memory().memoryBytes();
     std::cout << "[bare] train pairs=" << train.count << " stored=" << stored
               << " attempted=" << attempted
               << " train_sec=" << trainSeconds << " updates_per_sec=" << updatesPerSec
               << " build_sec=" << buildSeconds
               << " save_sec=" << saveSeconds
-              << " used_cells=" << model.memory().usedCells()
-              << " capacity_cells=" << model.memory().capacityCells()
-              << " table_bytes=" << model.memory().memoryBytes() << "\n";
+              << " context=" << contextModeName(model.contextMode())
+              << " codebook=" << codebookKindName(model.codebookKind())
+              << " memory=" << (model.fuzzyMode() ? "fuzzy" : "exact")
+              << " cells=" << usedCells
+              << " capacity_cells=" << capacityCells
+              << " memory_bytes=" << memoryBytes
+              << " fuzzy_inserted=" << model.fuzzyInserted()
+              << " fuzzy_reinforced=" << model.fuzzyReinforced()
+              << " fuzzy_exact_hits=" << model.fuzzyExactHits() << "\n";
     printEval("train", trainMetrics);
     if (haveVal) printEval("val", valMetrics);
 
@@ -507,15 +693,19 @@ int runTrain(const Parsed& p) {
            << "  \"seed\": " << seed << ",\n"
            << "  \"window\": " << window << ",\n"
            << "  \"vocab_size\": " << model.vocabSize() << ",\n"
-           << "  \"table_mb_requested\": " << tableMB << ",\n"
-           << "  \"table_bytes\": " << model.memory().memoryBytes() << ",\n"
+           << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
+           << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"context_window\": " << model.contextWindow() << ",\n"
+           << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
+           << "  \"table_mb_requested\": " << options.tableMB << ",\n"
+           << "  \"table_bytes\": " << memoryBytes << ",\n"
            << "  \"bucket_bytes\": " << model.memory().bucketBytes() << ",\n"
            << "  \"slots_per_bucket\": " << BareMemory::kSlots << ",\n"
-           << "  \"shards\": " << shards << ",\n"
-           << "  \"capacity_cells\": " << model.memory().capacityCells() << ",\n"
-           << "  \"used_cells\": " << model.memory().usedCells() << ",\n"
-           << "  \"load\": " << (model.memory().capacityCells()
-                                   ? static_cast<double>(model.memory().usedCells()) / model.memory().capacityCells()
+           << "  \"shards\": " << options.shards << ",\n"
+           << "  \"capacity_cells\": " << capacityCells << ",\n"
+           << "  \"used_cells\": " << usedCells << ",\n"
+           << "  \"load\": " << (capacityCells
+                                   ? static_cast<double>(usedCells) / capacityCells
                                    : 0.0) << ",\n"
            << "  \"pairs\": " << train.count << ",\n"
            << "  \"updates_attempted\": " << attempted << ",\n"
@@ -526,6 +716,26 @@ int runTrain(const Parsed& p) {
            << "  \"updates_per_sec\": " << updatesPerSec << ",\n"
            << "  \"save_seconds\": " << saveSeconds << ",\n"
            << "  \"total_seconds\": " << totalSeconds << ",\n"
+           << "  \"fuzzy_inserted\": " << model.fuzzyInserted() << ",\n"
+           << "  \"fuzzy_reinforced\": " << model.fuzzyReinforced() << ",\n"
+           << "  \"fuzzy_exact_hits\": " << model.fuzzyExactHits() << ",\n"
+           << "  \"lsh_tables\": " << model.lshTables() << ",\n"
+           << "  \"lsh_key_bits\": " << model.lshKeyBits() << ",\n"
+           << "  \"neighbors\": " << model.neighbors() << ",\n"
+           << "  \"radius_bits\": " << model.radiusBits() << ",\n"
+           << "  \"beta\": " << model.beta() << ",\n"
+           << "  \"prior_scale\": " << model.priorScale() << ",\n"
+           << "  \"top_m\": " << model.topM() << ",\n"
+           << "  \"codebook_tables\": " << model.codebookTables() << ",\n"
+           << "  \"codebook_key_bits\": " << model.codebookKeyBits() << ",\n"
+           << "  \"char_n\": " << model.charN() << ",\n"
+           << "  \"context_weights\": [";
+        const std::vector<uint16_t>& weights = model.contextWeights();
+        for (size_t i = 0; i < weights.size(); ++i) {
+            if (i) os << ", ";
+            os << weights[i];
+        }
+        os << "],\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"train_eval\": ";
         writeEvalJson(os, trainMetrics, 2);
@@ -560,6 +770,9 @@ int runEval(const Parsed& p) {
         std::ofstream os(jsonPath);
         if (!os) throw std::runtime_error("cannot open JSON for writing: " + jsonPath);
         os << "{\n  \"kind\": \"bare-eval\",\n  \"backend\": \"" << hv::backendName() << "\",\n"
+           << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
+           << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"pairs_path\": \"" << jsonEscape(pairsPath) << "\",\n"
            << "  \"window\": " << model.window() << ",\n"
@@ -603,6 +816,9 @@ int runGenerate(const Parsed& p) {
         os << "{\n"
            << "  \"kind\": \"bare-generate\",\n"
            << "  \"backend\": \"" << hv::backendName() << "\",\n"
+           << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
+           << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"prompt\": \"" << jsonEscape(prompt) << "\",\n"
            << "  \"prompt_tokens\": " << promptIds.size() << ",\n"
@@ -635,6 +851,25 @@ int runProbe(const Parsed& p) {
     for (int id : ids) tokens.push_back(static_cast<uint16_t>(id));
     HV ctx;
     model.contextVector(tokens.data(), ctx);
+    if (model.fuzzyMode()) {
+        std::vector<SoftCandidate> soft;
+        model.querySoft(ctx, soft);
+        const size_t shown = std::min<size_t>(soft.size(), 12);
+        std::cout << "[probe] hash=" << hv::hash(ctx)
+                  << " context=" << contextModeName(model.contextMode())
+                  << " codebook=" << codebookKindName(model.codebookKind())
+                  << " cells=" << model.fuzzy().size()
+                  << " lsh_candidates=" << model.fuzzy().usedQueryCandidates()
+                  << " soft_candidates=" << soft.size() << "\n";
+        for (size_t i = 0; i < shown; ++i) {
+            const SoftCandidate& c = soft[i];
+            std::string word = c.target < model.vocabSize() ? model.vocab().words[c.target] : "?";
+            std::cout << "[probe] target=" << c.target << " word=" << word
+                      << " score=" << c.score << " support=" << c.support
+                      << " nearest=" << c.nearestDist << "\n";
+        }
+        return 0;
+    }
     std::vector<Candidate> raw;
     model.query(ctx, raw);
     std::sort(raw.begin(), raw.end(), [](const Candidate& a, const Candidate& b) {
@@ -687,6 +922,9 @@ int runBenchGen(const Parsed& p) {
         os << "{\n"
            << "  \"kind\": \"bare-bench-gen\",\n"
            << "  \"backend\": \"" << hv::backendName() << "\",\n"
+           << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
+           << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"prompt\": \"" << jsonEscape(prompt) << "\",\n"
            << "  \"repeats\": " << repeats << ",\n"
@@ -715,6 +953,8 @@ void printUsage() {
         << "  threads    [--out FILE] [--threads 1,2,4,6,12] [--table-mb 4] [--shards 64]\n"
         << "             [--updates N] [--repeats 3]\n"
         << "  codebook   [--model FILE] [--out FILE] [--queries 256]\n"
+        << "             [--tables N] [--key-bits N]\n"
+        << "  fuzzy-latency [--model FILE] [--pairs FILE] [--out FILE] [--queries N] [--repeats N]\n"
         << "  train      [--vocab FILE] [--pairs FILE] [--val FILE] [--model FILE] [--json FILE]\n"
         << "             [--window 2] [--table-mb 4] [--shards 64] [--seed 42] [--decode-limit N]\n"
         << "  eval       [--model FILE] [--pairs FILE] [--json FILE] [--decode-limit N]\n"
@@ -723,6 +963,23 @@ void printUsage() {
         << "  probe      --model FILE --ids A,B\n"
         << "  bench-gen  [--model FILE] [--prompt TEXT] [--tokens 200] [--repeats 3]\n"
         << "             [--temperature 0.8] [--top-k 5] [--no-verify] [--json FILE]\n"
+        << "\n"
+        << "Model options (train):\n"
+        << "  --context-mode exact|bundle|xor   default exact (bundle = recency-weighted majority)\n"
+        << "  --context-window K                tokens in the fuzzy context, default = --window\n"
+        << "  --weights w0,w1,...               oldest-first weights for bundle, default [1,...,2,4]\n"
+        << "  --codebook word|char              token vectors; char = character n-gram bundle\n"
+        << "  --char-n N                        character n-gram order, default 3\n"
+        << "  --memory auto|exact|fuzzy         auto selects fuzzy when context-mode != exact\n"
+        << "  --neighbors N                     sparse updates per pair, default 4\n"
+        << "  --radius BITS                     maximum partner distance for sparse updates, default 384\n"
+        << "  --top-m N                         soft candidates read from the LSH index, default 32\n"
+        << "  --beta X                          distance decay exp(-X*dist), default 0.02\n"
+        << "  --prior X                         unigram prior scale in soft scores, default 0.01\n"
+        << "  --prior-top N                     unigram fallback candidates scored, default 16\n"
+        << "  --max-dist BITS                   resonance acceptance threshold for generation\n"
+        << "  --lsh-tables N --lsh-key-bits N   context LSH index geometry, default 12 and 13\n"
+        << "  --codebook-tables N --codebook-key-bits N   codebook LSH index, default 32 and 12\n"
         << "\n"
         << "Global: --scalar forces the scalar hypervector kernels.\n";
 }
@@ -767,7 +1024,16 @@ int main(int argc, char** argv) {
         if (command == "codebook") {
             return runCodebookBench(value(p, "--model", "results/bare/model.bare"),
                                     value(p, "--out", "results/bare/codebook.json"),
-                                    std::max(1, intValue(p, "--queries", 256)));
+                                    std::max(1, intValue(p, "--queries", 256)),
+                                    intValue(p, "--tables", 0),
+                                    intValue(p, "--key-bits", 0));
+        }
+        if (command == "fuzzy-latency") {
+            return runFuzzyLatency(value(p, "--model", "results/bare/fuzzy-model.bare"),
+                                   value(p, "--pairs", "data/bare_k8/val.txt"),
+                                   value(p, "--out", ""),
+                                   std::max(1, intValue(p, "--queries", 1000)),
+                                   std::max(1, intValue(p, "--repeats", 7)));
         }
         if (command == "train") return runTrain(p);
         if (command == "eval") return runEval(p);

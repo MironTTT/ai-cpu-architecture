@@ -1,0 +1,19 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx2",
+  "context_mode": "bundle",
+  "codebook": "word",
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-word.bare",
+  "prompt": "once upon a time",
+  "repeats": 5,
+  "tokens_per_repeat": 500,
+  "total_tokens": 2500,
+  "seconds": 0.0168742,
+  "tok_per_sec": 148155.172,
+  "ms_per_token": 0.00674968,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": false,
+  "sample": "He had a little girl named lily. She was so excited! She wanted to play with a smile and said, lily was very sad that he liked to the store to see who wanted to play with her mom and said, lily was very nice, she wanted to the park for the door, he was very nice the little girl named lily was so excited to see. He had an idea the little girl was very excited to help you. They were very sad and the toy the girl was so excited to play and put it to play with a big. It! The rain to the little boy named lily was so happy with her mom, lily was playing the toys and the man. They had so happy and a big red. It was a big, but he had to play. They were always. They were very happy to the little girl named lily. She was very excited to the park to play with his friends. They said, no, but the little girl named lily. Lily was so happy. She looked at the park. The little bird was so happy and said, the bunny. They were very excited to play with her. He tried to the top the bird that day, but it was the little bird. He was so happy that day, lily was so happy and said, lily. She was so excited to the top, but she was too. She went to the top to play with the man was very the little girl was so excited the bird. She was very excited to play and the little girl named timmy. The little boy, lily was so happy, she felt ashamed to the top, so, he had never, the grass and saw the top, but they went to play with the big tree and have to play with his mom and a big house the animals. He was so happy with a bit. They said, lily was sad. The little girl named lily was so excited! He was so excited to see who wanted to show. They were always had to play with a little girl named timmy. The little girl named max, lily was so excited to play with a smile and put it! He was very friendly, lily was so happy and said, but she was so excited! So. One day, the park with his mom told the man was so excited! They were. He looked at the man to the top and a big house with his friend the little girl named lily and the bird and the man. They hugged, lily. But"
+}

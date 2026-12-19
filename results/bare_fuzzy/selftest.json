@@ -1,0 +1,8 @@
+{
+  "checks": 45,
+  "failed": 0,
+  "backend": "avx2",
+  "avx2_compiled": true,
+  "avx2_cpu": true,
+  "failed_checks": []
+}

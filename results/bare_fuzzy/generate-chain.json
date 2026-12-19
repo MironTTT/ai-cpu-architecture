@@ -1,0 +1,21 @@
+{
+  "kind": "bare-generate",
+  "backend": "avx2",
+  "context_mode": "bundle",
+  "codebook": "word",
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-word.bare",
+  "prompt": "in and",
+  "prompt_tokens": 2,
+  "tokens": 30,
+  "hit_eos": false,
+  "seconds": 0.0003752,
+  "tok_per_sec": 79957.3561,
+  "ms_per_token": 0.0125066667,
+  "temperature": 0,
+  "top_k": 1,
+  "seed": 42,
+  "verify_links": true,
+  "ignore_eos": true,
+  "text": "Said, he was so happy and said, the little girl named lily. She was so happy and said, you, but she was very happy and"
+}

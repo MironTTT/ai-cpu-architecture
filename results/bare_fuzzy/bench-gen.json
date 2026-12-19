@@ -1,0 +1,19 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx2",
+  "context_mode": "bundle",
+  "codebook": "word",
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-word.bare",
+  "prompt": "once upon a time",
+  "repeats": 5,
+  "tokens_per_repeat": 500,
+  "total_tokens": 2500,
+  "seconds": 0.0162154,
+  "tok_per_sec": 154174.427,
+  "ms_per_token": 0.00648616,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "He had a little girl named lily. She was so excited! She wanted to play with a smile and said, lily was very sad that he liked to the store to see who wanted to play with her mom and said, lily was very nice, she wanted to the park for the door, he was very nice the little girl named lily was so excited to see. He had an idea the little girl was very excited to help you. They were very sad and the toy the girl was so excited to play and put it to play with a big. It! The rain to the little boy named lily was so happy with her mom, lily was playing the toys and the man. They had so happy and a big red. It was a big, but he had to play. They were always. They were very happy to the little girl named lily. She was very excited to the park to play with his friends. They said, no, but the little girl named lily. Lily was so happy. She looked at the park. The little bird was so happy and said, the bunny. They were very excited to play with her. He tried to the top the bird that day, but it was the little bird. He was so happy that day, lily was so happy and said, lily. She was so excited to the top and said, lily learned. The end. The end the little girl with his mommy. He was so he was very. They were for the little girl named lily was very happy and said, you don't the animals and was very happy and decided to her a long, he saw something to the park because the little, she was very sad. They do and saw the park for. They were always had a long white the man the little girl named max. He was so happy to the little girl named timmy. He looked the bird was very happy and said, but she was very excited! He had a. He had an idea and said, you, but she was very excited to go for her mom and saw the little girl named lily. She was very happy the little bird who. He tried. But then, he saw a big dog and said, but it and said to her hands the boy for a big, he tried to the park. He had an idea to the park with his friends, but it was a big smile the big the dog, the little girl was very friendly and said, but it was so happy and couldn't"
+}

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -58,6 +59,20 @@ double measureMedianSeconds(int repeats, Fn&& fn) {
         times.push_back(secondsSince(t0));
     }
     return median(std::move(times));
+}
+
+std::string jsonEscapePath(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (char c : text) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '"') out += "\\\"";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if (c == '\t') out += "\\t";
+        else out.push_back(c);
+    }
+    return out;
 }
 
 void spinPause() noexcept {
@@ -704,12 +719,23 @@ int runThreadsBench(const std::string& outPath, const std::vector<int>& threadCo
     return 0;
 }
 
-int runCodebookBench(const std::string& modelPath, const std::string& outPath, int queries) {
+int runCodebookBench(const std::string& modelPath, const std::string& outPath, int queries,
+                     int tablesOverride, int keyBitsOverride) {
     BareModel model;
     std::string error;
     if (!model.load(modelPath, error)) throw std::runtime_error("model load failed: " + error);
     const std::vector<HV>& codebook = model.codebook();
-    const HashCodebook& index = model.index();
+    HashCodebook localIndex;
+    const HashCodebook* indexPtr = &model.index();
+    if (tablesOverride > 0 || keyBitsOverride > 0) {
+        const int tables = tablesOverride > 0 ? tablesOverride : model.index().tables();
+        const int keyBits = keyBitsOverride > 0 ? keyBitsOverride : model.index().keyBits();
+        localIndex.build(codebook, hv::mix64(model.seed() ^ 0x9e3779b97f4a7c15ULL),
+                         tables, keyBits);
+        localIndex.setMaxDist(model.maxDist());
+        indexPtr = &localIndex;
+    }
+    const HashCodebook& index = *indexPtr;
     const int concepts = static_cast<int>(codebook.size());
     const int qn = std::max(1, queries);
     std::vector<int> source(static_cast<size_t>(qn));
@@ -741,7 +767,7 @@ int runCodebookBench(const std::string& modelPath, const std::string& outPath, i
         double avgCandidates = 0.0;
     };
     std::vector<NoiseResult> noise;
-    const double rates[] = {0.0, 0.01, 0.02, 0.05, 0.10, 0.20};
+    const double rates[] = {0.0, 0.01, 0.02, 0.05, 0.10, 0.20, 0.30};
     for (double rate : rates) {
         NoiseResult nr;
         nr.rate = rate;
@@ -788,6 +814,9 @@ int runCodebookBench(const std::string& modelPath, const std::string& outPath, i
            << "  \"concepts\": " << concepts << ",\n"
            << "  \"codebook_bytes\": " << static_cast<size_t>(concepts) * sizeof(HV) << ",\n"
            << "  \"index_bytes\": " << index.bytes() << ",\n"
+           << "  \"index_tables\": " << index.tables() << ",\n"
+           << "  \"index_key_bits\": " << index.keyBits() << ",\n"
+           << "  \"noise_max_rate\": 0.30,\n"
            << "  \"queries\": " << qn << ",\n"
            << "  \"hash_search_ns\": " << hashNs << ",\n"
            << "  \"linear_search_ns\": " << linearNs << ",\n"
@@ -805,6 +834,90 @@ int runCodebookBench(const std::string& modelPath, const std::string& outPath, i
                << (i + 1 < noise.size() ? "," : "") << "\n";
         }
         os << "  ]\n}\n";
+    }
+    return 0;
+}
+
+int runFuzzyLatency(const std::string& modelPath, const std::string& pairsPath,
+                    const std::string& outPath, int queries, int repeats) {
+    BareModel model;
+    std::string error;
+    if (!model.load(modelPath, error)) throw std::runtime_error("model load failed: " + error);
+    if (!model.fuzzyMode()) throw std::runtime_error("model is not using fuzzy memory");
+    PairSet pairs;
+    if (!loadPairs(pairsPath, pairs)) throw std::runtime_error("cannot load pairs: " + pairsPath);
+    if (pairs.window != model.window()) throw std::runtime_error("pair window does not match model");
+    const size_t n = std::min(static_cast<size_t>(std::max(1, queries)), pairs.count);
+    if (n == 0) throw std::runtime_error("no query pairs");
+    repeats = std::max(1, repeats);
+
+    std::vector<HV> contexts(n);
+    const double contextSec = measureMedianSeconds(repeats, [&]() {
+        for (size_t i = 0; i < n; ++i) model.contextVector(pairs.context(i), contexts[i]);
+    });
+
+    std::vector<FuzzyHit> hits;
+    volatile size_t sink = 0;
+    const double lshSec = measureMedianSeconds(repeats, [&]() {
+        for (size_t i = 0; i < n; ++i) {
+            model.fuzzy().query(contexts[i], model.topM(), hits);
+            sink += hits.size();
+        }
+    });
+    const size_t lastCandidates = model.fuzzy().usedQueryCandidates();
+
+    std::vector<SoftCandidate> soft;
+    const double softSec = measureMedianSeconds(repeats, [&]() {
+        for (size_t i = 0; i < n; ++i) {
+            model.querySoft(contexts[i], soft);
+            sink += soft.size();
+        }
+    });
+
+    const double pipelineSec = measureMedianSeconds(repeats, [&]() {
+        for (size_t i = 0; i < n; ++i) {
+            HV ctx;
+            model.contextVector(pairs.context(i), ctx);
+            model.querySoft(ctx, soft);
+            sink += soft.size();
+        }
+    });
+    (void)sink;
+
+    const double q = static_cast<double>(n);
+    const double contextNs = contextSec * 1e9 / q;
+    const double lshNs = lshSec * 1e9 / q;
+    const double softNs = softSec * 1e9 / q;
+    const double pipelineNs = pipelineSec * 1e9 / q;
+    std::cout << "[fuzzy-latency] queries=" << n << " context_ns=" << contextNs
+              << " lsh_query_ns=" << lshNs << " soft_query_ns=" << softNs
+              << " pipeline_ns=" << pipelineNs
+              << " pipeline_tok_per_sec=" << (pipelineNs > 0.0 ? 1e9 / pipelineNs : 0.0)
+              << " top_m=" << model.topM()
+              << " lsh_tables=" << model.lshTables()
+              << " lsh_key_bits=" << model.lshKeyBits()
+              << " last_lsh_candidates=" << lastCandidates << "\n";
+    if (!outPath.empty()) {
+        std::ofstream os(outPath);
+        if (!os) throw std::runtime_error("cannot open JSON for writing: " + outPath);
+        os << std::setprecision(9);
+        os << "{\n"
+           << "  \"kind\": \"bare-fuzzy-latency\",\n"
+           << "  \"backend\": \"" << hv::backendName() << "\",\n"
+           << "  \"model_path\": \"" << jsonEscapePath(modelPath) << "\",\n"
+           << "  \"pairs_path\": \"" << jsonEscapePath(pairsPath) << "\",\n"
+           << "  \"queries\": " << n << ",\n"
+           << "  \"repeats\": " << repeats << ",\n"
+           << "  \"context_ns\": " << contextNs << ",\n"
+           << "  \"lsh_query_ns\": " << lshNs << ",\n"
+           << "  \"soft_query_ns\": " << softNs << ",\n"
+           << "  \"pipeline_ns\": " << pipelineNs << ",\n"
+           << "  \"pipeline_tok_per_sec\": " << (pipelineNs > 0.0 ? 1e9 / pipelineNs : 0.0) << ",\n"
+           << "  \"top_m\": " << model.topM() << ",\n"
+           << "  \"lsh_tables\": " << model.lshTables() << ",\n"
+           << "  \"lsh_key_bits\": " << model.lshKeyBits() << ",\n"
+           << "  \"last_lsh_candidates\": " << lastCandidates << "\n"
+           << "}\n";
     }
     return 0;
 }

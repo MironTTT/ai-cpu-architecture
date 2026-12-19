@@ -1,0 +1,19 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx2",
+  "context_mode": "bundle",
+  "codebook": "word",
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_fuzzy\\model-k8-word-t8.bare",
+  "prompt": "once upon a time",
+  "repeats": 5,
+  "tokens_per_repeat": 500,
+  "total_tokens": 2500,
+  "seconds": 0.0134558,
+  "tok_per_sec": 185793.487,
+  "ms_per_token": 0.00538232,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "They the park and said, he had a big. The little boy and could and said, let's have a new friend and the bird happy. She was very nice. The end. He was so happy with her mom and said, lily was. The little boy said, i'm. The cat the rain, lily was so happy and said, you can and dad and could. The little bird the park and said, you are the little girl named lily and said, i'm the man and the park. They all his friends and said, mommy! The bird the little girl was so excited. She was so happy and she ran. They were very. He quickly to play with his mommy said, he had never the other. She was so happy to the little girl named lily was so happy that day, she wanted to the movie to a little girl named lily. She loved to play with her mom and said, but the man and the bird, the little girl named lily. They were very happy. She had a new friend. The end the little girl named lily. She was careful not. They were and said, you have. They hugged the little girl named lily was so excited that day, timmy said. She loved to play with a new the little girl named lily. She was very excited! He was very happy and couldn't find a little bird to play with the little girl with the little girl felt. She was. The little girl named timmy had to play, she wanted to play with his mom said, but she was very happy, and she was so happy. She was scared and then the top to play with his toys in the man. She was sad and the man to play with his mommy! He was so happy and he decided to play with his friends, and said, lily was very sad. One day, something to help. He tried the little girl named lily was so happy with a little girl named lily. He was very. He looked at the eyes and she was so happy and said, you and the little girl named lily. She was so happy with his mom. She wanted to help him and couldn't and said, you can keep the girl and the little girl named the girl with him the bird felt. They saw a big house the bird the bird hopped the kitchen, timmy never. They were happy. He liked to play with tom and said the other and then the little girl named jack and said, you. They had to play."
+}

@@ -1,5 +1,5 @@
 {
-  "checks": 29,
+  "checks": 45,
   "failed": 0,
   "backend": "scalar",
   "avx2_compiled": true,

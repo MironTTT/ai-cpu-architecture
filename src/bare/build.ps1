@@ -7,7 +7,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $exe = Join-Path $here 'bare.exe'
 $objDir = Join-Path $here 'obj'
 
-$sources = @('main.cpp', 'bench.cpp', 'hv.cpp', 'memory.cpp', 'model.cpp', 'data.cpp')
+$sources = @('main.cpp', 'bench.cpp', 'hv.cpp', 'memory.cpp', 'fuzzy.cpp', 'model.cpp', 'data.cpp')
 $avx2Source = 'hv_avx2.cpp'
 $normalSources = $sources
 

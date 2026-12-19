@@ -45,6 +45,14 @@ measured number.
   60.4% context coverage and a unigram top-5 of 24.04%, so this is a memory and
   locality prototype, not a general language model. Details:
   [docs/bare.md](docs/bare.md).
+- BARE fuzzy/VSA stage: composite context from the last 4 to 8 tokens as a
+  recency-weighted majority hypervector, a character n-gram codebook option,
+  LSH nearest-cell search with Hamming resonance, sparse same-target updates,
+  and sliding-history generation. On the 8-token-window split the held-out
+  top-1/top-5 are 20.74%/42.34% against 13.74%/20.52% for the exact bigram on
+  the same rows and 8.40%/25.56% for the unigram baseline. Warmed generation is
+  154,174 tokens/s and the update loop is 250,490 pairs/s. Details:
+  [docs/bare_fuzzy.md](docs/bare_fuzzy.md).
 
 What the numbers mean:
 
@@ -268,12 +276,31 @@ MB tables the working set leaves L3: a prepared link read rises from 17.1 ns at
 4 MB to 58.7 ns, and header prefetch lowers it to 42.2 ns. Details, honest
 limits, and the layer comparison are in [docs/bare.md](docs/bare.md).
 
-Build and run the suite:
+The fuzzy/VSA stage keeps the 1024-bit unit and the local count update but
+replaces exact context addressing. The context is the last K tokens with role
+rotations and recency weights combined by bitwise majority. The fuzzy memory
+stores the full context key, probes a 12-table, 13-bit LSH index, ranks the
+nearest candidates by full Hamming distance, and scores targets with a distance
+decay plus a small unigram prior. Each update inserts or increments the exact
+association and reinforces up to four nearest same-target cells. On an
+8-token-window TinyStories split with 10k training pairs, the primary model
+reaches 20.74% held-out top-1 and 42.34% top-5 (13.74%/20.52% for the exact
+bigram on the same rows, 8.40%/25.56% for unigram). Warmed generation runs at
+154,174 tokens/s with the 12-table index; the training loop runs at 250,490
+pairs/s. A character trigram codebook reaches 19.80% top-1 and 42.06% top-5.
+The codebook LSH raises 20% noise recall from 43.4% with the old 8-table index
+to 87.3% with the default 32-table index and 99.4% with the 64-table option.
+The top-1 result is still below the 29.44% recurrent Graph-GPT reference on its
+earlier task. Full measurements and limits are in
+[docs/bare_fuzzy.md](docs/bare_fuzzy.md).
+
+Build and run the suites:
 
 ```powershell
 .\src\bare\build.ps1
 .\.venv\Scripts\python.exe src\python\bare_prepare.py
 .\.venv\Scripts\python.exe src\python\experiments\run_bare.py
+.\.venv\Scripts\python.exe src\python\experiments\run_bare_fuzzy.py
 ```
 
 ## Layout
@@ -303,10 +330,17 @@ Build and run the suite:
   benchmark for the stage-10 model (scalar and AVX2 builds).
 - `src/cpp/print.cpp`: every console line; the only file that includes
   `<iostream>`.
-- `src/bare/`: BARE hypervector kernels, sharded table, model, data loader,
-  benchmarks, CLI, and build script.
-- `src/python/bare_prepare.py`: 10k-pair TinyStories task and vocabulary.
-- `src/python/experiments/run_bare.py`: BARE benchmark suite and summary.
+- `src/bare/`: BARE hypervector kernels, sharded table, fuzzy memory, model,
+  data loader, benchmarks, CLI, and build script. **fuzzy.h** and **fuzzy.cpp**
+  hold the fuzzy cell store and context LSH index.
+- `src/python/bare_prepare.py`: 10k-pair TinyStories task and vocabulary. The
+  `--window 8` option creates the wider context task in **data/bare_k8/**.
+- `src/python/experiments/run_bare.py`: exact BARE benchmark suite and summary.
+- `src/python/experiments/run_bare_fuzzy.py`: fuzzy/VSA benchmark suite and
+  **results/bare_fuzzy/summary.json**.
+- `src/python/experiments/bare_fuzzy_probe.py`,
+  **bare_fuzzy_index_probe.py**, **bare_independent_val.py**: representation,
+  retrieval and validation-sample analysis tools.
 - `src/python/diffgraph/`: topology training (PyTorch), concept graphs,
   lexicon, GloVe, MiniLM, Text-to-Concept, Graph-GPT.
 - `src/python/experiments/`: C++ AST parser, cache benchmark runners, and the
@@ -327,6 +361,8 @@ Build and run the suite:
   split statistics.
 - `data/bare/`: 10k-pair vocabulary, train and validation files, and task
   metadata.
+- `data/bare_k8/`: 8-token-window task files, metadata and the independent
+  validation sample **val_seed123.txt**.
 - `results/graphs/`: trained graphs plus table specifications for C++.
 - `results/graphs/graphgpt-chat.json`: the chat model exported as a diffgraph.
 - `results/graphgpt/`: 3693×512 codebook, matrices, biases, metrics, demo text.
@@ -337,14 +373,16 @@ Build and run the suite:
   speed and held-out generation reports.
 - `results/translate/`: linear layer weights, relation operators, timing.
 - `results/cachebench/`: cache-residency summaries, quality check, buffer sweep.
-- `results/bare/`: BARE model, operation, working-set, thread, codebook,
+- `results/bare/`: exact BARE model, operation, working-set, thread, codebook,
   generation, and training results with **summary.json**.
+- `results/bare_fuzzy/`: fuzzy/VSA models, generation, latency, codebook noise,
+  independent validation and training results with **summary.json**.
 - `results/ast_navigation/`: parser report, prompts, model responses, compiler checks.
 - `results/code_assistant/`: prompts, responses, patched files, compiler logs, demo results.
 - `results/engine_avx2.json`: main-generator timing and token-parity record.
 - `results/*.json`: machine-readable results.
 - `docs/`: one page per stage plus the cache-residency, AST-navigation, and
-  BARE reports.
+  BARE reports, including **docs/bare_fuzzy.md**.
 
 The graph JSON is self-contained. C++ never reads the stored answers and never
 calls Python: it rebuilds the table from the specification and issues its own
