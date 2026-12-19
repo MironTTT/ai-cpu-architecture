@@ -252,6 +252,16 @@ data/graphgpt/corpus.txt
 results/graphgpt/*.f32
 results/graphgpt/model.pt
 
+# --- Graph-GPT chat (stage 11) ---
+# The dataset, pairs and int8 weights are reproducible from the training command.
+data/dialog/*.parquet
+data/dialog/corpus.txt
+data/dialog/pairs_*.jsonl
+results/graphgpt/chat/*.f32
+results/graphgpt/chat/*.i8
+results/graphgpt/chat/model.pt
+results/graphgpt/chat/train.log
+
 # --- Результаты экспериментов ---
 # JSON-файлы игнорируются ВЕЗДЕ, кроме папки results/ — там они и живут.
 *.json

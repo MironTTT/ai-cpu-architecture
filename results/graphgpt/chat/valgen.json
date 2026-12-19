@@ -1,0 +1,45 @@
+{
+  "pairs": 1606,
+  "exact_token_match": 0,
+  "exact_token_match_rate": 0.0,
+  "mean_token_f1": 0.1565,
+  "tokens_per_reply_limit": 40,
+  "examples": [
+    {
+      "user": "I have not. I have heard really good thinks about it though. Seems like an interesting show.",
+      "reference": "My husband and I have watched it several times.  It's very interesting to watch them create preostheses such as those found in science fiction and horror films.",
+      "bot": "I like to read.",
+      "token_f1": 0.1765
+    },
+    {
+      "user": "That's very interesting. What others things do you like to do as a hobby? I enjoy water skiing.",
+      "reference": "What do you like to sew? ",
+      "bot": "I like to read.",
+      "token_f1": 0.3333
+    },
+    {
+      "user": "That's very cool. Where do you sell your stuff?",
+      "reference": "Yes, I grew up near Lake Michigan, my father was a lake cop, so we could go out all the time. ",
+      "bot": "I love to go to the beach.",
+      "token_f1": 0.2424
+    },
+    {
+      "user": "I've never been to Georgia. I have heard there are a lot of swamps.",
+      "reference": "Yes, I wouldn't ever leave. It's where my family moved to back in the 20s.",
+      "bot": "I like to read.",
+      "token_f1": 0.2609
+    },
+    {
+      "user": "I like to sew and read",
+      "reference": "I used to like to sew for my daughter, but now she is too old for cutesie clothes. Now I sew things for my home",
+      "bot": "Yes, I like to read.",
+      "token_f1": 0.2941
+    },
+    {
+      "user": "I don't sell. Just for myself, friends and family. Do you live near a lake to ski?",
+      "reference": "That's fun. I live near a lake but in Georgia",
+      "bot": "I love to visit.",
+      "token_f1": 0.25
+    }
+  ]
+}

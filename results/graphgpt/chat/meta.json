@@ -1,0 +1,29 @@
+{
+  "format": "graphgpt-chat",
+  "version": 1,
+  "arch": "state",
+  "width": 512,
+  "layers": 6,
+  "n_words": 11443,
+  "logit_scale": 21.702147,
+  "quantization": "per-row symmetric int8, scale = max(abs(row)) / 127",
+  "special_tokens": [
+    "<pad>",
+    "<bos>",
+    "<unk>",
+    "<eos>",
+    "<user>",
+    "<bot>"
+  ],
+  "vocab": "vocab.json",
+  "codebook": "codebook.i8",
+  "codebook_scales": "codebook.scales.f32",
+  "codebook_norms": "codebook.norms.f32",
+  "a_diag": "a-{l}.diag.f32",
+  "b": "b-{l}.i8",
+  "b_scales": "b-{l}.scales.f32",
+  "bias": "bias-{l}.f32",
+  "out": "out.i8",
+  "out_scales": "out.scales.f32",
+  "graph": "results/graphs/graphgpt-chat.json"
+}

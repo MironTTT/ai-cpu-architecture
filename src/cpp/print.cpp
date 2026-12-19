@@ -8,11 +8,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#  include <io.h>
+#else
+#  include <unistd.h>
+#endif
 
 namespace {
 
@@ -189,6 +196,22 @@ void error(const std::string& text) {
     std::cerr << "<ERROR> " << text << '\n';
 }
 
+bool console::stdinIsTty() {
+#if defined(_WIN32)
+    return _isatty(_fileno(stdin)) != 0;
+#else
+    return isatty(fileno(stdin)) != 0;
+#endif
+}
+
+bool console::readStdinLine(std::string& line) {
+    return static_cast<bool>(std::getline(std::cin, line));
+}
+
+void console::prompt(const std::string& text) {
+    std::cout << text << std::flush;
+}
+
 void printHelp() {
     std::cout << "Graph core (C++) - multiplication on a sparse graph of operations\n\n";
     std::cout << "Usage: graph_evolve [options]\n\n";
@@ -223,7 +246,7 @@ void printHelp() {
     cont("is updated for every word, and the next word depends on the whole history.");
     cont("Without state_layers the order-2 model runs.");
     opt("--prompt TEXT", "starting words for generation (default \"once upon a time\")");
-    opt("--tokens N", "words to generate (default 20)");
+    opt("--tokens N", "words to generate (default 20, chat 48)");
     opt("--temperature T", "sampling temperature: 0 - argmax, 1 - raw distribution (0.8)");
     opt("--top-k N", "sample from the N best words (default 5)");
     opt("--sentences N", "stop after N sentences (0 - stop by tokens only)");
@@ -233,6 +256,9 @@ void printHelp() {
     opt("--scalar", "force scalar int8 kernels instead of AVX2 (fallback path)");
     opt("--out FILE", "write the text and statistics to JSON");
     opt("--demo", "long demonstration: 600 tokens, 12 sentences");
+    opt("--chat", "conversational mode: read user lines from stdin and answer with");
+    cont("the int8 stage-10 chat model; stop on <eos>, exit or quit ends the loop");
+    opt("--chat-dir DIR", "chat export directory (default results/graphgpt/chat)");
     opt("--help", "this help");
 }
 

@@ -6,6 +6,8 @@ This stage does not change the executor: three operations (`MAT`, `BIAS`, `TANH`
 
 > Stage 10 update. Order 2 is replaced by a linear state-space recurrence: a 512-wide state with 6 layers, 13 matrix multiplications per token, and gender consistency of 84% versus 59% for the order-2 model. See [`deep_state.md`](deep_state.md). The numbers below remain the baseline for comparison, and **results/graphs/graphgpt.json** still executes (the mode is selected by the `state_layers` field).
 
+> Chat extension. [`chat_gpt.md`](chat_gpt.md) trains the same stage-10 recurrence on user/bot pairs and adds the C++ `--chat` mode with an int8 export and `vocab.json`.
+
 ## What was trained
 
 The corpus is TinyStories (simple English stories), 1.8 MB, 2189 stories. Tokenization: lowercased words and the punctuation marks `. , ! ? ; :`; rare words are replaced with `<unk>`. The vocabulary has 3693 tokens, including `<pad> <bos> <unk> <eos>`.

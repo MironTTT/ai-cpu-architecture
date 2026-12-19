@@ -1,0 +1,32 @@
+[
+  {
+    "user": "Hello",
+    "bot": "Hello! How are you?",
+    "expected": "Hello! How are you?",
+    "exact": true
+  },
+  {
+    "user": "What games do you know?",
+    "bot": "I know chess, football, and video games.",
+    "expected": "I know chess, football, and video games.",
+    "exact": true
+  },
+  {
+    "user": "How are you?",
+    "bot": "I am fine, thank you.",
+    "expected": "I am fine, thank you.",
+    "exact": true
+  },
+  {
+    "user": "Tell me about yourself",
+    "bot": "I am an AI assistant.",
+    "expected": "I am an AI assistant.",
+    "exact": true
+  },
+  {
+    "user": "What is your name?",
+    "bot": "My name is GraphBot.",
+    "expected": "My name is GraphBot.",
+    "exact": true
+  }
+]

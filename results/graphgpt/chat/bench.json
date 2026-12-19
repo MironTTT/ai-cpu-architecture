@@ -1,0 +1,24 @@
+{
+  "engine": "int8-avx2",
+  "turns": 150,
+  "tokens": 1020,
+  "steps": 1170,
+  "prompt_ms_total": 134.13,
+  "gen_ms_total": 762.34,
+  "tokens_per_second": 1534.7,
+  "median_tokens_per_second": 1540.5,
+  "min_tokens_per_second": 1274.4,
+  "max_tokens_per_second": 1783.0,
+  "us_per_token": 651.57,
+  "prompts": [
+    "Hello",
+    "What games do you know?",
+    "How are you?",
+    "Tell me about yourself",
+    "What is your name?"
+  ],
+  "repeat": 30,
+  "tokens_per_reply_limit": 40,
+  "temperature": 0.01,
+  "top_k": 1
+}

@@ -19,6 +19,7 @@ add_executable(graph_evolve
     load.cpp
     query.cpp
     generate.cpp
+    chat.cpp
     json.cpp
     print.cpp
     kernels.cpp

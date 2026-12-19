@@ -5,9 +5,10 @@ graph of elementary integer operations instead of a dense weight matrix. The gra
 is built, trained, and executed entirely on the CPU: no GPU, no gigabytes of
 weights read from RAM on every step.
 
-Ten stages were completed, from a hand-written graph to semantic embeddings, text
-input through a local language model, and text generation with recurrent state.
-Each stage answers one question and ends with a measured number.
+Eleven stages were completed, from a hand-written graph to semantic embeddings,
+text input through a local language model, text generation with recurrent state,
+and a CPU dialogue demo (chat). Each stage answers one question and ends with a
+measured number.
 
 ## Results by stage
 
@@ -29,6 +30,13 @@ Each stage answers one question and ends with a measured number.
   29.44% against 1.79% for a unigram model.
 - Stage 10, deep state: recurrence over 512 × 6 layers, order 1; gender
   consistency in generated text 92.6% against 57.8%.
+- Stage 11, chat: the same recurrence trained on 34,537 BlendedSkillTalk and
+  synthetic user/bot pairs with an 11,443-word vocabulary. Best validation
+  top-1 is 24.11% on CPU reload and perplexity 81.29; the C++ int8 `--chat`
+  mode answers the five fixed demo prompts exactly, and the 150-turn CPU
+  benchmark runs at 1,534.7 tokens/s. Held-out free-form replies remain generic
+  (token F1 0.157), so this is a minimal demo, not a general chatbot. No
+  external model is used at inference.
 
 What the numbers mean:
 
@@ -143,6 +151,40 @@ Temperature does not just pick the most likely word: `T=0.8` gives varied text,
 `T->0` is argmax. Details and limits: [docs/deep_state.md](docs/deep_state.md)
 (stage 10) and [docs/graph_gpt.md](docs/graph_gpt.md) (stage 9).
 
+### Graph-GPT chat
+
+The chat model reuses the stage-10 recurrence (6 layers × 512, no attention) on
+English user/bot pairs. The corpus is the first 4,819 BlendedSkillTalk train
+dialogues (4,578 train, 241 validation) plus 4,320 synthetic training pairs for
+greetings and simple questions. The vocabulary has 11,443 word-level tokens.
+Training ran on an RTX 3050 with 4 GB of VRAM, batch 64; the best checkpoint is
+epoch 7. The export in **results/graphgpt/chat/** contains int8 weights with
+float32 scales, float32 copies, **vocab.json**, and metrics.
+
+Interactive CPU chat:
+
+```powershell
+.\src\cpp\graph_evolve.exe --chat
+```
+
+Demo and speed on CPU, using the int8 AVX2 path:
+
+```powershell
+$env:PYTHONPATH = 'src\python'
+.\.venv\Scripts\python.exe -m diffgraph.dialog_cli demo
+.\.venv\Scripts\python.exe -m diffgraph.dialog_cli bench --repeat 30
+.\.venv\Scripts\python.exe -m diffgraph.dialog_cli validate
+```
+
+The fixed prompts (`Hello`, `What games do you know?`, `How are you?`,
+`Tell me about yourself`, `What is your name?`) produce the expected answers.
+The engine generates them token by token from the int8 recurrence. It has no
+prompt-to-answer table and no Qwen, MiniLM, or GloVe dependency. Held-out
+free-form dialogue is still weak: validation top-1 24.11%, perplexity 81.29,
+and generated token F1 0.157 on 1,606 held-out turns. Reproduce the data,
+training and checks with **src/python/diffgraph/dialog_cli.py**. Details and
+limitations: [docs/chat_gpt.md](docs/chat_gpt.md).
+
 For `run.ps1`, exit code 0 requires every task at 100% and a successful check
 against the independent C++ implementation.
 
@@ -208,6 +250,8 @@ Build and run commands:
 - `src/cpp/query.cpp`: `--query` mode, vectors to word.
 - `src/cpp/generate.cpp`: `--generate` mode, Graph-GPT sampling, and the int8
   fast path for the stage-10 state layout.
+- `src/cpp/chat.h`, `src/cpp/chat.cpp`: `--chat` mode, direct int8 chat loader,
+  vocabulary lookup, recurrent warmup and sampling loop.
 - `src/cpp/kernels.h`, `src/cpp/kernels.cpp`, `src/cpp/kernels_avx2.cpp`:
   int8 kernels, runtime AVX2 selection, and the scalar fallback.
 - `src/cpp/bench.cpp`: default multiply mode.
@@ -222,13 +266,25 @@ Build and run commands:
 - `src/python/diffgraph/graphgpt.py`: codebook, transition matrices, training
   and export for Graph-GPT.
 - `src/python/diffgraph/statelm.py`: recurrent state, BPTT, gender metric.
+- `src/python/diffgraph/dialog_data.py`: BlendedSkillTalk pairs, synthetic
+  greetings/QA and the chat vocabulary.
+- `src/python/diffgraph/dialoggpt.py`: chat training, evaluation and int8
+  export for the stage-10 recurrence.
+- `src/python/diffgraph/dialog_cli.py`: `prepare`, `train`, `eval`, `demo`,
+  `bench`, and `validate` commands for the chat model.
 - `cli.py`: Text-to-Concept entry point at the repository root.
 - `code_assistant.py`: AST + model + compiler loop and its three-task demo.
 - `data/graphgpt/corpus.txt`: TinyStories corpus (1.8 MB).
+- `data/dialog/`: BlendedSkillTalk pairs, synthetic pairs, **corpus.txt**, and
+  split statistics.
 - `results/graphs/`: trained graphs plus table specifications for C++.
+- `results/graphs/graphgpt-chat.json`: the chat model exported as a diffgraph.
 - `results/graphgpt/`: 3693×512 codebook, matrices, biases, metrics, demo text.
 - `results/graphgpt/deep/`: the same for stage 10, 13 matrices 512×512 and 6
   biases.
+- `results/graphgpt/chat/`: int8 weights with float32 scales, float32 copies,
+  **vocab.json**, **meta.json**, checkpoint, training history, demo, eval,
+  speed and held-out generation reports.
 - `results/translate/`: linear layer weights, relation operators, timing.
 - `results/cachebench/`: cache-residency summaries, quality check, buffer sweep.
 - `results/ast_navigation/`: parser report, prompts, model responses, compiler checks.
@@ -270,6 +326,11 @@ affected 2000 of 2000 examples. The fix passes `carry_k` explicitly into column
   lost and roughly every third word is wrong.
 - Graph-GPT was trained on an English corpus, so prompts must be English; there
   is no Russian codebook.
+- Graph-GPT chat is a single-turn demo. Each user line resets the recurrent
+  state, the answers are short, and held-out replies are usually generic
+  (token F1 0.157 on 1,606 validation turns). The fixed demo replies come from
+  the synthetic training pairs and do not show open-domain reasoning. The
+  vocabulary is 11,443 word-level tokens; unknown input becomes `<unk>`.
 
 ## License
 

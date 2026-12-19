@@ -1,6 +1,7 @@
 // Entry point: console setup, argument parsing, mode dispatch.
 
 #include "bench.h"
+#include "chat.h"
 #include "generate.h"
 #include "load.h"
 #include "options.h"
@@ -106,6 +107,7 @@ bool parseArgs(int argc, char** argv, Options& opt) {
             int v = 0;
             if (!takeInt(argc, argv, i, "--tokens", v) || v < 1) return false;
             opt.genTokens = std::min(v, 4000);
+            opt.genTokensSet = true;
         } else if (arg == "--sentences") {
             int v = 0;
             if (!takeInt(argc, argv, i, "--sentences", v) || v < 0) return false;
@@ -128,6 +130,12 @@ bool parseArgs(int argc, char** argv, Options& opt) {
             if (!takeValue(argc, argv, i, "--out", "a value", opt.generateOut)) return false;
         } else if (arg == "--demo") {
             opt.demo = true;
+        } else if (arg == "--chat") {
+            opt.chat = true;
+        } else if (arg == "--chat-dir") {
+            if (!takeValue(argc, argv, i, "--chat-dir", "a directory", opt.chatDir)) {
+                return false;
+            }
         } else {
             console::error("unknown option: " + arg + " (see --help)");
             return false;
@@ -161,6 +169,14 @@ int main(int argc, char** argv) {
         if (opt.temperature == 0.8) opt.temperature = 0.9;
         if (opt.topK == 5) opt.topK = 8;
         if (opt.repeatPenalty == 1.12) opt.repeatPenalty = 1.15;
+    }
+
+    if (opt.chat) {
+        // Answers can be longer than a story prompt, so chat gets a larger
+        // default unless --tokens was given explicitly.
+        if (!opt.genTokensSet) opt.genTokens = 48;
+        const ChatReport rep = runChatMode(opt);
+        return rep.exitCode;
     }
 
     if (!opt.generatePath.empty()) {

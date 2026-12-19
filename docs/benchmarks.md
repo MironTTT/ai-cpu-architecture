@@ -59,6 +59,8 @@ Run-to-run spread is ±10–20%: compare orders of magnitude, not the third digi
 
 A separate benchmark measures the stage-10 model's working set, int8 weight storage, and L3 residency. See [cache_residency.md](cache_residency.md).
 
+The chat model (stage 11) uses the same 6 × 512 recurrence with an 11,443-word codebook and int8 AVX2 kernels. On the same i5-11400H, greedy chat decoding runs at 1,534.7 tokens/s (0.652 ms/token), including the final `<eos>` step; see [chat_gpt.md](chat_gpt.md).
+
 ## Files
 
 - **src/cpp/bench.cpp**: benchmark runs, warmup passes, 250 ms window, JSON export

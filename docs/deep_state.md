@@ -4,6 +4,8 @@ Stage 10 removes the main limitation of stage 9: the model looked at exactly two
 
 This is not attention and not MCTS. It is a linear state-space recurrence of the kind used in Mamba and RWKV: one step is an affine transformation of the state plus the input, and the graph has 6 state layers. Stage 9 ([`graph_gpt.md`](graph_gpt.md)) remains the baseline for comparison: its graph and numbers are still available.
 
+> Dialogue extension. [`chat_gpt.md`](chat_gpt.md) uses the same recurrence for a single-turn chat demo and adds `--chat` to the C++ engine.
+
 ## What is computed
 
 ```text

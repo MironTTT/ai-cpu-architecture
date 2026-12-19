@@ -3,7 +3,7 @@ CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra -MMD -MP
 AVX2FLAGS ?= -mavx2 -mfma -ffast-math
 TARGET   := graph_evolve
 SRCS     := main.cpp bench.cpp graph.cpp evolve.cpp tasks.cpp words.cpp \
-            load.cpp query.cpp generate.cpp json.cpp print.cpp \
+            load.cpp query.cpp generate.cpp chat.cpp json.cpp print.cpp \
             kernels.cpp kernels_avx2.cpp
 OBJS     := $(SRCS:.cpp=.o)
 DEPS     := $(OBJS:.o=.d)

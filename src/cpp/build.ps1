@@ -13,8 +13,8 @@ $objDir = Join-Path $here 'obj'
 
 $sources = @(
     'main.cpp', 'bench.cpp', 'graph.cpp', 'evolve.cpp', 'tasks.cpp',
-    'words.cpp', 'load.cpp', 'query.cpp', 'generate.cpp', 'json.cpp',
-    'print.cpp', 'kernels.cpp', 'kernels_avx2.cpp'
+    'words.cpp', 'load.cpp', 'query.cpp', 'generate.cpp', 'chat.cpp',
+    'json.cpp', 'print.cpp', 'kernels.cpp', 'kernels_avx2.cpp'
 )
 $avx2Source = 'kernels_avx2.cpp'
 $normalSources = $sources | Where-Object { $_ -ne $avx2Source }

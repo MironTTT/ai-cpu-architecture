@@ -26,6 +26,7 @@ struct Options {
     std::string generatePath;
     std::string prompt          = "once upon a time";
     int         genTokens       = 20;
+    bool        genTokensSet    = false;
     int         sentences       = 0;
     int         topK            = 5;
     double      temperature     = 0.8;
@@ -34,4 +35,8 @@ struct Options {
     std::string generateOut;
     bool        scalarKernels   = false;   // --scalar: force scalar int8 kernels
     bool        demo            = false;
+
+    // Conversational inference from the int8 chat export.
+    bool        chat            = false;
+    std::string chatDir         = "results/graphgpt/chat";
 };

@@ -297,9 +297,18 @@ std::string detokenizeCpp(const std::vector<std::string>& tokens) {
             continue;
         }
         std::string word = tok;
+        bool fixedCase = false;
         if (word == "i") {
             word = "I";
-        } else if (capitalize && !word.empty()) {
+            fixedCase = true;
+        } else if (word == "ai") {
+            word = "AI";
+            fixedCase = true;
+        } else if (word == "graphbot") {
+            word = "GraphBot";
+            fixedCase = true;
+        }
+        if (!fixedCase && capitalize && !word.empty()) {
             word[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(word[0])));
         }
         capitalize = false;

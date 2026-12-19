@@ -46,6 +46,9 @@ def tokenize(text: str) -> list[str]:
     return TOKEN_RE.findall(text.lower())
 
 
+DISPLAY_WORDS = {"i": "I", "ai": "AI", "graphbot": "GraphBot"}
+
+
 def detokenize(tokens: list[str]) -> str:
     """Join tokens into readable text and restore sentence capitalization."""
     out: list[str] = []
@@ -56,10 +59,8 @@ def detokenize(tokens: list[str]) -> str:
                 out[-1] += tok
             capitalize = tok in SENTENCE_END
             continue
-        word = tok
-        if word == "i":
-            word = "I"
-        elif capitalize:
+        word = DISPLAY_WORDS.get(tok, tok)
+        if word == tok and capitalize:
             word = word[:1].upper() + word[1:]
         capitalize = False
         out.append(word)

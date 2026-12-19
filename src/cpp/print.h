@@ -43,6 +43,12 @@ void raw(const std::string& text);
 // Error message on stderr, prefixed with the tag.
 void error(const std::string& text);
 
+// Stdin access for the interactive chat mode. Only this translation unit
+// includes <iostream>, so line reading and the prompt stay here.
+bool stdinIsTty();
+bool readStdinLine(std::string& line);
+void prompt(const std::string& text);
+
 void printHelp();
 
 }   // namespace console
