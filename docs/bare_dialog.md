@@ -53,6 +53,11 @@ The answer unigram baseline is 5.79% top-1 and 20.80% top-5. The Graph-GPT chat
 reference on the same answer tokens is 24.11% top-1, perplexity 81.29, and
 token F1 0.157 on 1,606 held-out replies.
 
+The large task `*.txt` files are generated intermediates, not source. They are
+ignored by git and are recreated by **bare_dialog_prepare.py**; only the script,
+the small task metadata and the result reports are tracked. The same rule
+applies to the generated `data/bare/` and `data/bare_k8/` task files.
+
 ## Semantic codebook without backpropagation
 
 **src/python/bare_semantic.py** builds the codebook in four steps:

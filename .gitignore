@@ -220,59 +220,15 @@ __marimo__/
 .streamlit/secrets.toml
 
 # ============================================================================
-#  Проект «Графовое ядро» (CPU-Native AI) — локальные правила
+#  Проект «Графовое ядро» (CPU-Native AI) — что не является исходниками
 # ============================================================================
 
-# --- Тяжёлые артефакты: в git не попадают ---
+# --- Окружение, внешние модели, сборка ---
 models/
 .venv/
 __pycache__/
 *.gguf
 *.bin
-
-# --- Этап 7: скачанные эмбеддинги и спроецированные кодбуки ---
-# GloVe (~65 МБ) и .f32-кодбук (4 МБ) — воспроизводимые артефакты, а не код.
-# Пересобираются одной командой:
-#     python -m diffgraph.sem_cli build --kind glove100-dense
-# В git попадают только графы (results/graphs/*.json) и отчёт
-# (results/semantic_space.json) — по ним C++ и проверяет работу.
-data/glove/
-results/semantic/*.f32
-results/semantic/*.npy
-
-# --- Этап 8: Text-to-Concept ---
-# Веса линейного слоя и операторов воспроизводятся за ~2.5 с командой
-#     python cli.py --fit
-# В git попадают только метрики (JSON), а не бинарные матрицы.
-results/translate/*.npz
-
-# --- Stage 9: Graph-GPT ---
-# Corpus and float matrices are reproducible from the training command.
-data/graphgpt/corpus.txt
-results/graphgpt/*.f32
-results/graphgpt/model.pt
-
-# --- Graph-GPT chat (stage 11) ---
-# The dataset, pairs and int8 weights are reproducible from the training command.
-data/dialog/*.parquet
-data/dialog/corpus.txt
-data/dialog/pairs_*.jsonl
-results/graphgpt/chat/*.f32
-results/graphgpt/chat/*.i8
-results/graphgpt/chat/model.pt
-results/graphgpt/chat/train.log
-
-# --- Результаты экспериментов ---
-# JSON-файлы игнорируются ВЕЗДЕ, кроме папки results/ — там они и живут.
-*.json
-!results/*.json
-!results/**/*.json
-
-# Эфемерные запросы/ответы Text-to-Concept: пересоздаются каждым запуском.
-results/translate/query.json
-results/translate/cpp_result.json
-
-# --- Сборка C++ ---
 *.exe
 *.o
 *.obj
@@ -285,15 +241,79 @@ build/
 cmake-build-*/
 out/
 
+# --- Сгенерированные данные для BARE и обучения ---
+# Это не исходники, а промежуточные пары/корпуса/кодбуки. Их создают
+# src/python/bare_prepare.py, src/python/bare_dialog_prepare.py и
+# src/python/bare_semantic.py. В репозиторий входят только скрипты и JSON-
+# отчёты, поэтому любые большие *.txt под data/ исключены.
+data/bare/
+data/bare_k8/
+data/bare_dialog/
+data/glove/
+data/dialog/*.parquet
+data/dialog/corpus.txt
+data/dialog/pairs_*.jsonl
+data/graphgpt/corpus.txt
+data/**/*.txt
+data/**/*.jsonl
+data/**/*.parquet
+data/**/*.npy
+data/**/*.npz
+data/**/*.hv
+data/**/*.f32
+data/**/*.i8
+data/**/*.pt
+
+# --- Этап 7: скачанные эмбеддинги и спроецированные кодбуки ---
+# GloVe (~65 МБ) и .f32-кодбук (4 МБ) — воспроизводимые артефакты, а не код.
+# Пересобираются одной командой:
+#     python -m diffgraph.sem_cli build --kind glove100-dense
+# В git попадают только графы (results/graphs/*.json) и отчёт
+# (results/semantic_space.json) — по ним C++ и проверяет работу.
+results/semantic/*.f32
+results/semantic/*.npy
+
+# --- Этап 8: Text-to-Concept ---
+# Веса линейного слоя и операторов воспроизводятся за ~2.5 с командой
+#     python cli.py --fit
+# В git попадают только метрики (JSON), а не бинарные матрицы.
+results/translate/*.npz
+
+# --- Stage 9: Graph-GPT ---
+# Corpus and float matrices are reproducible from the training command.
+results/graphgpt/*.f32
+results/graphgpt/model.pt
+
+# --- Graph-GPT chat (stage 11) ---
+# The dataset, pairs and int8 weights are reproducible from the training command.
+results/graphgpt/chat/*.f32
+results/graphgpt/chat/*.i8
+results/graphgpt/chat/model.pt
+results/graphgpt/chat/train.log
+
+# --- Результаты экспериментов ---
+# JSON-файлы игнорируются ВЕЗДЕ, кроме папки results/ — там они и живут.
+# Тяжёлые веса и логи исключены; small JSON reports остаются в репозитории.
+*.json
+!results/*.json
+!results/**/*.json
+results/**/*.f32
+results/**/*.i8
+results/**/*.npy
+results/**/*.npz
+results/**/*.hv
+results/**/*.bare
+results/**/*.pt
+results/**/*.log
+# Stage-10 float matrices are the ready-to-run input of graphgpt-deep.json.
+!results/graphgpt/deep/*.f32
+
+# Эфемерные запросы/ответы Text-to-Concept: пересоздаются каждым запуском.
+results/translate/query.json
+results/translate/cpp_result.json
+
 # --- Мусор ОС и логи ---
 .DS_Store
 Thumbs.db
 desktop.ini
 *.log
-
-data/bare_dialog/
-data/bare_k8/
-data/bare/
-*.hv 
-*.npy
-*.bare
