@@ -57,6 +57,63 @@ bool cpuSupportsAvx2() noexcept {
 
 bool avx2Compiled() noexcept { return avx2Linked(); }
 
+bool cpuSupportsAvx512() noexcept {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    int info[4] = {0, 0, 0, 0};
+    __cpuid(info, 0);
+    if (info[0] < 7) return false;
+    __cpuid(info, 1);
+    const bool osxsave = (info[2] & (1 << 27)) != 0;
+    const bool avx = (info[2] & (1 << 28)) != 0;
+    if (!osxsave || !avx) return false;
+    if ((_xgetbv(0) & 0xe6u) != 0xe6u) return false;
+    __cpuidex(info, 7, 0);
+    const bool f = (info[1] & (1 << 16)) != 0;
+    const bool vl = (info[1] & (1u << 31)) != 0;
+    const bool vpopcnt = (info[2] & (1 << 14)) != 0;
+    return f && vl && vpopcnt;
+#elif (defined(__GNUC__) || defined(__clang__)) && \
+      (defined(__x86_64__) || defined(__i386__))
+    unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
+    if (__get_cpuid_max(0, nullptr) < 7) return false;
+    __get_cpuid(1, &eax, &ebx, &ecx, &edx);
+    const bool osxsave = (ecx & (1u << 27)) != 0;
+    const bool avx = (ecx & (1u << 28)) != 0;
+    if (!osxsave || !avx) return false;
+    unsigned xeax = 0, xedx = 0;
+    __asm__ volatile("xgetbv" : "=a"(xeax), "=d"(xedx) : "c"(0));
+    const uint64_t xcr0 = (static_cast<uint64_t>(xedx) << 32) | xeax;
+    if ((xcr0 & 0xe6u) != 0xe6u) return false;
+    __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx);
+    const bool f = (ebx & (1u << 16)) != 0;
+    const bool vl = (ebx & (1u << 31)) != 0;
+    const bool vpopcnt = (ecx & (1u << 14)) != 0;
+    return f && vl && vpopcnt;
+#else
+    return false;
+#endif
+}
+
+bool avx512Compiled() noexcept { return avx512Linked(); }
+
+bool cpuSupportsBmi2() noexcept {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    int info[4] = {0, 0, 0, 0};
+    __cpuid(info, 0);
+    if (info[0] < 7) return false;
+    __cpuidex(info, 7, 0);
+    return (info[1] & (1 << 8)) != 0;
+#elif (defined(__GNUC__) || defined(__clang__)) && \
+      (defined(__x86_64__) || defined(__i386__))
+    unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
+    if (__get_cpuid_max(0, nullptr) < 7) return false;
+    __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx);
+    return (ebx & (1u << 8)) != 0;
+#else
+    return false;
+#endif
+}
+
 void forceScalar(bool on) noexcept { gForceScalar = on; }
 
 bool usingAvx2() noexcept {
@@ -64,7 +121,20 @@ bool usingAvx2() noexcept {
     return !gForceScalar && available;
 }
 
-const char* backendName() noexcept { return usingAvx2() ? "avx2" : "scalar"; }
+bool usingAvx512() noexcept {
+    static const bool available = avx512Compiled() && cpuSupportsAvx512();
+    return !gForceScalar && available;
+}
+
+bool usingBmi2() noexcept {
+    static const bool available = cpuSupportsBmi2();
+    return !gForceScalar && available;
+}
+
+const char* backendName() noexcept {
+    if (usingAvx512()) return "avx512";
+    return usingAvx2() ? "avx2" : "scalar";
+}
 
 void xorScalar(HV& dst, const HV& a, const HV& b) noexcept {
     for (int i = 0; i < kWords; ++i) dst.w[i] = a.w[i] ^ b.w[i];
@@ -127,7 +197,22 @@ void copy(HV& dst, const HV& src) noexcept {
 void zero(HV& dst) noexcept { std::memset(&dst, 0, sizeof(HV)); }
 
 int hamming(const HV& a, const HV& b) noexcept {
+    if (usingAvx512()) return hammingAvx512(a, b);
     return usingAvx2() ? hammingAvx2(a, b) : hammingScalar(a, b);
+}
+
+void hammingBatchScalar(const HV& ctx, const HV* base, const int32_t* cells, int n,
+                        uint16_t* out) noexcept {
+    for (int i = 0; i < n; ++i) {
+        out[i] = static_cast<uint16_t>(hammingScalar(ctx, base[cells[i]]));
+    }
+}
+
+void hammingBatch(const HV& ctx, const HV* base, const int32_t* cells, int n,
+                  uint16_t* out) noexcept {
+    if (usingAvx512()) hammingBatchAvx512(ctx, base, cells, n, out);
+    else if (usingAvx2()) hammingBatchAvx2(ctx, base, cells, n, out);
+    else hammingBatchScalar(ctx, base, cells, n, out);
 }
 
 void rotateLeft(const HV& src, int r, HV& dst) noexcept {

@@ -1,6 +1,6 @@
 {
   "kind": "bare-bench-gen",
-  "backend": "avx2",
+  "backend": "avx512",
   "context_mode": "bundle",
   "codebook": "char",
   "memory": "fuzzy",
@@ -9,11 +9,11 @@
   "repeats": 5,
   "tokens_per_repeat": 500,
   "total_tokens": 2500,
-  "seconds": 0.0247098,
-  "tok_per_sec": 101174.433,
-  "ms_per_token": 0.00988392,
+  "seconds": 0.0062709,
+  "tok_per_sec": 398666.858,
+  "ms_per_token": 0.00250836,
   "temperature": 0.8,
   "top_k": 5,
   "verify_links": true,
-  "sample": "she heard a funny. He was a little girl named lily. Lily. He had a big pebble. He was so happy that he dropped to be the, they were the, the little girl named lily. She was very sad. The girl named. She wanted to play in the garden and said, wow, you can, the little girl named. She was so excited. She was sad and said, he was so excited that he was so happy that he was the the bird and said, the little boy said, and she had a great. He decided to play. He had to play with his friends. They wanted to play with his new a and a lot the little girl named lily. She loved to play with his mom and said, mommy, you have. She was very nice. She was so happy with the old. They were very happy and said, the little girl was so happy and he was so much fun. He liked, she was very excited to see. The little boy and put, she was so happy and decided to take a big, but she saw the little girl named timmy. He was very nice. Lily was so happy and said, and she wanted to the the man the little boy said, but he saw. The end. The little girl named. The little girl named and the animals, but she was very patient, but he saw a little boy named, but it. He saw a big slide the old and the toys, lily was so happy and decided to take the. He had to the the girl was so happy, and she was scared and she was very sad, so much the man with it was a wonderful to. She wanted to the. The end the girl named, lily was a little girl named lily. She wanted to play with his mom and the park, and she loved to play and daddy the sky. The little girl was so happy that he had never, they were happy to see to be the. He looked at the park. They went to a the man. The little girl named and the car with a little girl named the end, she wanted to go for her mom and said, the little girl was so happy and said, the bird who and said, the little girl named lily was so excited. She loved to take the and ran to the park with her mom and said, she felt very sad to help. He had a wonderful, they played together the little girl named, but she had"
+  "sample": "For. Timmy was. He liked to play with his new, lily saw and she ran to the. She was so happy and said, but it. The cat chased the to try. It was very excited the the. She was so excited to see a big. They went down and. The day, the mommy. She was very excited, lily was so excited the the, lily was. She was sad the the park and put the. She was glad that he needed to play with his new the. So he was a little boy. He liked and was so happy to try, they were very happy. She saw a big slide, the and her the, she felt so happy. The girl named and the the little girl named lily was very patient and she liked the and the. She was so happy with a. It! He had a big, and they both went back and, but it was the the. Tim and the toys, the little girl named the little brother, and the man with his. The little girl named the to the little girl named lily. She saw the. She was so happy and decided he had a kind of the, she had become a. The boy for his the the little boy. He was very friendly the the little girl named lily. She was so happy and she ran to do not the girl named. And look, and she had an the. Lily and said, the the little girl was very happy, and she the and a big, juicy to do. He looked around the the the, the girl named lily. The little girl. Timmy felt sad and was. She was the. She took the. Timmy said, lily realized, lily was a very happy and he loved to play. They wanted to go to the, lily was very wrong. He looked at their, they do.. He had a wonderful time. Timmy felt. They were very happy the the, the little boy named the and a the little girl was glad that he had. He looked around and. She was so excited that she was very excited! The bird was the. Tim the and they hurt. It was a wonderful. He was so much fun. The little girl's and a.. She knew that he had a big. The end! He saw her, the. The little girl named, and she. But then, the mouse, they went to the park. He had so happy and said, and in the. The boy"
 }

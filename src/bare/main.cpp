@@ -155,9 +155,9 @@ ModelOptions parseModelOptions(const Parsed& p) {
     else if (memory == "fuzzy") o.fuzzy = true;
     else if (memory == "exact") o.fuzzy = false;
     else throw std::runtime_error("invalid --memory: " + memory);
-    o.lshTables = intValue(p, "--lsh-tables", 12);
-    o.lshKeyBits = intValue(p, "--lsh-key-bits", 13);
-    o.neighbors = intValue(p, "--neighbors", 4);
+    o.lshTables = intValue(p, "--lsh-tables", 16);
+    o.lshKeyBits = intValue(p, "--lsh-key-bits", 15);
+    o.neighbors = intValue(p, "--neighbors", 1);
     o.radiusBits = intValue(p, "--radius", 384);
     o.topM = intValue(p, "--top-m", 32);
     o.beta = doubleValue(p, "--beta", 0.02);
@@ -423,6 +423,31 @@ int runSelfTest(const std::string& outPath) {
         check(orParity, "avx2_or_parity");
         check(hamParity, "avx2_hamming_parity");
         check(rotParity, "avx2_rotate_parity");
+    }
+    if (hv::avx512Linked() && hv::cpuSupportsAvx512()) {
+        bool ham512Parity = true;
+        for (int i = 0; i < 16; ++i) {
+            if (hv::hammingAvx512(randomA[static_cast<size_t>(i)],
+                                  randomB[static_cast<size_t>(i)]) !=
+                hv::hammingScalar(randomA[static_cast<size_t>(i)],
+                                  randomB[static_cast<size_t>(i)])) {
+                ham512Parity = false;
+            }
+        }
+        check(ham512Parity, "avx512_hamming_parity");
+    }
+    {
+        const int32_t cells[5] = {1, 4, 7, 10, 15};
+        uint16_t out[5] = {};
+        hv::hammingBatch(randomA[0], randomA.data(), cells, 5, out);
+        bool batchParity = true;
+        for (int i = 0; i < 5; ++i) {
+            if (out[i] != hv::hammingScalar(randomA[0],
+                                            randomA[static_cast<size_t>(cells[i])])) {
+                batchParity = false;
+            }
+        }
+        check(batchParity, "hamming_batch_parity");
     }
 
     bool dispatchParity = true;
@@ -971,14 +996,14 @@ void printUsage() {
         << "  --codebook word|char              token vectors; char = character n-gram bundle\n"
         << "  --char-n N                        character n-gram order, default 3\n"
         << "  --memory auto|exact|fuzzy         auto selects fuzzy when context-mode != exact\n"
-        << "  --neighbors N                     sparse updates per pair, default 4\n"
+        << "  --neighbors N                     sparse updates per pair, default 1 (exact cell only)\n"
         << "  --radius BITS                     maximum partner distance for sparse updates, default 384\n"
         << "  --top-m N                         soft candidates read from the LSH index, default 32\n"
         << "  --beta X                          distance decay exp(-X*dist), default 0.02\n"
         << "  --prior X                         unigram prior scale in soft scores, default 0.01\n"
         << "  --prior-top N                     unigram fallback candidates scored, default 16\n"
         << "  --max-dist BITS                   resonance acceptance threshold for generation\n"
-        << "  --lsh-tables N --lsh-key-bits N   context LSH index geometry, default 12 and 13\n"
+        << "  --lsh-tables N --lsh-key-bits N   context LSH index geometry, default 16 and 15\n"
         << "  --codebook-tables N --codebook-key-bits N   codebook LSH index, default 32 and 12\n"
         << "\n"
         << "Global: --scalar forces the scalar hypervector kernels.\n";

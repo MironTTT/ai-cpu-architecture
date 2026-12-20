@@ -1,6 +1,6 @@
 {
   "kind": "bare-bench-gen",
-  "backend": "avx2",
+  "backend": "avx512",
   "context_mode": "bundle",
   "codebook": "word",
   "memory": "fuzzy",
@@ -9,11 +9,11 @@
   "repeats": 5,
   "tokens_per_repeat": 500,
   "total_tokens": 2500,
-  "seconds": 0.0334648,
-  "tok_per_sec": 74705.3621,
-  "ms_per_token": 0.01338592,
+  "seconds": 0.0085693,
+  "tok_per_sec": 291739.115,
+  "ms_per_token": 0.00342772,
   "temperature": 0.8,
   "top_k": 5,
   "verify_links": true,
-  "sample": "timmy felt so he had to play with his mom and said, so she went to the park and said, the little girl named lily was so excited to the bird was the park. The little girl named lily. She loved to play with his mom and said, the end and said, he was so excited to play with his mom said. They had so happy! The park and the animals the park with her mom and the girl was so happy and he decided to try the park with a smile and said, a big hug and said, the girl. It was a wonderful, the bunny learned to help you are, the park and the girl who lived and then the bunny and then the bird was so excited to see the bird. They were always. He looked at the bunny, he saw a big, but she was the bird. They were always so he was very excited to play and she was so excited to play and she was so excited the man with her mommy said. They were very much. He was so happy and said, i'm sorry, lily was very happy and decided to the park. They were very happy to see the bird. She was so excited that he decided to take the bird was sad. One day, she wanted to go to the park with a big, but it was a little girl named timmy felt so happy and the animals, but he was so excited that he hopped to play with his ball with a smile. One day, she went to the park with his mommy! The park with his mom said, mommy said, lily was so much fun! She had to take a very nice and said, you are and said, you, but she looked in the park with her. They were happy and said, i'm sorry. They were happy that day, she was a big house with the park. They were always had an. He was so happy and decided to the park. He liked to play with a big red to play with his mom and dad. They were very happy and a big hug and the girl was so happy and said, but she was so sad. The little girl was so excited. They were very happy and said, you can, lily was sad that they wanted to go inside the park with a little boy named lily. She wanted to touch the dog and the girl named max, but he looked at the man and said, wow, the little girl was very sad and said, but it was very nice and have"
+  "sample": "For. The little girl's. They also very sad. He liked the, it's so he could see who was very happy and said, let's. She had a most to the back to the top. Her mommy. The girl was very nice and the bird. He had to help the little girl was. He asked the mommy said, lily, I don't the rain from her to play. They say. She had a great time to sleep with the. She had to play and a big tree and see the little bird was so excited to find. They also, the girl named timmy felt. She was so happy with his new bird. When she was. He had never tasted and then, the girl named lily. She loved to play with his toy. They say the. She had a great. She was very sad. They played and a very much the same. He liked to the top and then, the bird. She said she said, no to the park and saw the the. She was. The day, a big, but it to play with his mommy! He had an. One day, the little girl named timmy and the park. He looked. The eyes. He had to play in a, she could see a big dog to find a big, lily was a little girl named lily. She loved to play in the garden. He tried to play and a little bird the little boy and she could see who was very. She said the. She wanted to go to the park to play with his friends, a little girl wanted to have a new. One day, they had an the little. He liked to take it was. She was very friendly. She saw that she was very happy. She was so happy and she ran around and a big hug, lily was very happy and couldn't the little. They were scared of fun with the way. They all his mom. She was so happy with her mommy! He liked to help her. She was so excited to play with his friends, the bird was the animals. He tried. He was so excited! He wanted to get to, lily, she heard the. She was very excited to play with the large. She loved the man was. And was sad and a hat the grass to the store to the store to her, lily, but it was too much fun with his mom said the garden and had finished the bird was so proud the bunny and the girl was very patient and couldn't. He"
 }

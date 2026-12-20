@@ -15,9 +15,11 @@ stage.
 
 The next stage, [bare_fuzzy.md](bare_fuzzy.md), replaces exact context
 addressing with a composite context, a character codebook, fuzzy memory and
-soft resonance. On its 8-token-window split the fuzzy model reaches 20.74%
-held-out top-1 and 42.34% top-5, against 13.74% and 20.52% for the exact bigram
-on the same rows. The numbers on this page describe the exact prototype.
+soft resonance. On its 8-token-window split the primary fuzzy model reaches
+21.26% held-out top-1 and 42.38% top-5, against 13.74% and 20.52% for the exact
+bigram on the same rows. Warmed generation runs at 516,209 tokens/s and the
+exact update loop at 843,419 pairs/s. The numbers on this page describe the
+exact prototype.
 
 Reference numbers for that chat stage are taken from
 [chat_gpt.md](chat_gpt.md): 1,450.7 s of training on an RTX 3050, 963,096

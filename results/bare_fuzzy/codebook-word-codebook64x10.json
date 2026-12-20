@@ -6,9 +6,9 @@
   "index_key_bits": 10,
   "noise_max_rate": 0.30,
   "queries": 512,
-  "hash_search_ns": 4773.63,
-  "linear_search_ns": 20949.6,
-  "speedup": 4.38861,
+  "hash_search_ns": 3436.91,
+  "linear_search_ns": 13085.5,
+  "speedup": 3.80735,
   "noise": [
     {"bit_flip_rate": 0, "queries": 512, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 291.148},
     {"bit_flip_rate": 0.01, "queries": 512, "hash_top1_recall": 1, "linear_top1_recall": 1, "avg_hash_candidates": 284.959},

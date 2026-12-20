@@ -865,6 +865,12 @@ int runFuzzyLatency(const std::string& modelPath, const std::string& pairsPath,
         }
     });
     const size_t lastCandidates = model.fuzzy().usedQueryCandidates();
+    uint64_t candidateSum = 0;
+    for (size_t i = 0; i < n; ++i) {
+        model.fuzzy().query(contexts[i], model.topM(), hits);
+        candidateSum += model.fuzzy().usedQueryCandidates();
+    }
+    const double meanCandidates = static_cast<double>(candidateSum) / static_cast<double>(n);
 
     std::vector<SoftCandidate> soft;
     const double softSec = measureMedianSeconds(repeats, [&]() {
@@ -896,6 +902,7 @@ int runFuzzyLatency(const std::string& modelPath, const std::string& pairsPath,
               << " top_m=" << model.topM()
               << " lsh_tables=" << model.lshTables()
               << " lsh_key_bits=" << model.lshKeyBits()
+              << " mean_lsh_candidates=" << meanCandidates
               << " last_lsh_candidates=" << lastCandidates << "\n";
     if (!outPath.empty()) {
         std::ofstream os(outPath);
@@ -916,6 +923,7 @@ int runFuzzyLatency(const std::string& modelPath, const std::string& pairsPath,
            << "  \"top_m\": " << model.topM() << ",\n"
            << "  \"lsh_tables\": " << model.lshTables() << ",\n"
            << "  \"lsh_key_bits\": " << model.lshKeyBits() << ",\n"
+           << "  \"mean_lsh_candidates\": " << meanCandidates << ",\n"
            << "  \"last_lsh_candidates\": " << lastCandidates << "\n"
            << "}\n";
     }

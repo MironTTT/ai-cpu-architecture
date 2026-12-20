@@ -9,9 +9,10 @@ $objDir = Join-Path $here 'obj'
 
 $sources = @('main.cpp', 'bench.cpp', 'hv.cpp', 'memory.cpp', 'fuzzy.cpp', 'model.cpp', 'data.cpp')
 $avx2Source = 'hv_avx2.cpp'
+$avx512Source = 'hv_avx512.cpp'
 $normalSources = $sources
 
-foreach ($s in ($sources + @($avx2Source))) {
+foreach ($s in ($sources + @($avx2Source, $avx512Source))) {
     if (-not (Test-Path (Join-Path $here $s))) { throw "missing source: $s" }
 }
 
@@ -46,14 +47,18 @@ if ($vcvars) {
     $normalArgs = ($normalSources | ForEach-Object { '"' + (Join-Path $here $_) + '"' }) -join ' '
     $avx2Path = Join-Path $here $avx2Source
     $avx2Obj = Join-Path $objDir 'hv_avx2.obj'
+    $avx512Path = Join-Path $here $avx512Source
+    $avx512Obj = Join-Path $objDir 'hv_avx512.obj'
     $objArgs = (($sources | ForEach-Object {
         '"' + (Join-Path $objDir ($_.Replace('.cpp', '.obj'))) + '"'
-    }) + @('"' + $avx2Obj + '"')) -join ' '
+    }) + @('"' + $avx2Obj + '"', '"' + $avx512Obj + '"')) -join ' '
     $baseFlags = '/nologo /std:c++17 /O2 /W4 /utf-8 /EHsc /wd4324'
     $cmdLine = ('call "{0}" >nul && cl {1} /c /Fo:"{2}\\" {3} && ' +
                 'cl {1} /arch:AVX2 /fp:fast /c /Fo:"{4}" "{5}" && ' +
+                '((cl {1} /arch:AVX512 /fp:fast /c /Fo:"{8}" "{9}") || ' +
+                '(cl {1} /DBARE_NO_AVX512 /fp:fast /c /Fo:"{8}" "{9}")) && ' +
                 'link /nologo /OUT:"{6}" {7}') -f `
-        $vcvars, $baseFlags, $objDir, $normalArgs, $avx2Obj, $avx2Path, $exe, $objArgs
+        $vcvars, $baseFlags, $objDir, $normalArgs, $avx2Obj, $avx2Path, $exe, $objArgs, $avx512Obj, $avx512Path
     & cmd.exe /c $cmdLine
     if ($LASTEXITCODE -ne 0) { throw "cl.exe exit=$LASTEXITCODE" }
     Remove-Item $objDir -Recurse -Force
@@ -73,10 +78,19 @@ if ($vcvars) {
         $objs += $obj
     }
     $avx2Obj = Join-Path $objDir 'hv_avx2.obj'
-    & $gpp.Source -std=c++17 -O3 -Wall -Wextra -mavx2 -mfma `
+    & $gpp.Source -std=c++17 -O3 -Wall -Wextra -mavx2 -mfma -mbmi2 `
         -c (Join-Path $here $avx2Source) -o $avx2Obj
     if ($LASTEXITCODE -ne 0) { throw "g++ exit=$LASTEXITCODE ($avx2Source)" }
     $objs += $avx2Obj
+    $avx512Obj = Join-Path $objDir 'hv_avx512.obj'
+    & $gpp.Source -std=c++17 -O3 -Wall -Wextra -mavx512f -mavx512vl -mavx512vpopcntdq `
+        -c (Join-Path $here $avx512Source) -o $avx512Obj
+    if ($LASTEXITCODE -ne 0) {
+        & $gpp.Source -std=c++17 -O3 -Wall -Wextra -DBARE_NO_AVX512 `
+            -c (Join-Path $here $avx512Source) -o $avx512Obj
+        if ($LASTEXITCODE -ne 0) { throw "g++ exit=$LASTEXITCODE ($avx512Source)" }
+    }
+    $objs += $avx512Obj
     & $gpp.Source -std=c++17 -O3 -pthread -o $exe @objs
     if ($LASTEXITCODE -ne 0) { throw "g++ exit=$LASTEXITCODE (link)" }
     Remove-Item $objDir -Recurse -Force

@@ -47,11 +47,12 @@ measured number.
   [docs/bare.md](docs/bare.md).
 - BARE fuzzy/VSA stage: composite context from the last 4 to 8 tokens as a
   recency-weighted majority hypervector, a character n-gram codebook option,
-  LSH nearest-cell search with Hamming resonance, sparse same-target updates,
+  LSH nearest-cell search with Hamming resonance, exact-cell updates by default
   and sliding-history generation. On the 8-token-window split the held-out
-  top-1/top-5 are 20.74%/42.34% against 13.74%/20.52% for the exact bigram on
+  top-1/top-5 are 21.26%/42.38% against 13.74%/20.52% for the exact bigram on
   the same rows and 8.40%/25.56% for the unigram baseline. Warmed generation is
-  154,174 tokens/s and the update loop is 250,490 pairs/s. Details:
+  516,209 tokens/s with AVX-512 VPOPCNTDQ and BMI2 PEXT dispatch, and the exact
+  update loop is 843,419 pairs/s. Details:
   [docs/bare_fuzzy.md](docs/bare_fuzzy.md).
 
 What the numbers mean:
@@ -279,19 +280,20 @@ limits, and the layer comparison are in [docs/bare.md](docs/bare.md).
 The fuzzy/VSA stage keeps the 1024-bit unit and the local count update but
 replaces exact context addressing. The context is the last K tokens with role
 rotations and recency weights combined by bitwise majority. The fuzzy memory
-stores the full context key, probes a 12-table, 13-bit LSH index, ranks the
-nearest candidates by full Hamming distance, and scores targets with a distance
-decay plus a small unigram prior. Each update inserts or increments the exact
-association and reinforces up to four nearest same-target cells. On an
-8-token-window TinyStories split with 10k training pairs, the primary model
-reaches 20.74% held-out top-1 and 42.34% top-5 (13.74%/20.52% for the exact
-bigram on the same rows, 8.40%/25.56% for unigram). Warmed generation runs at
-154,174 tokens/s with the 12-table index; the training loop runs at 250,490
-pairs/s. A character trigram codebook reaches 19.80% top-1 and 42.06% top-5.
-The codebook LSH raises 20% noise recall from 43.4% with the old 8-table index
-to 87.3% with the default 32-table index and 99.4% with the 64-table option.
-The top-1 result is still below the 29.44% recurrent Graph-GPT reference on its
-earlier task. Full measurements and limits are in
+stores the full context key, probes a 16-table, 15-bit LSH index, ranks the
+nearest candidates by full Hamming distance, and scores targets with a
+fixed-point distance decay plus a small unigram prior. Each update inserts or
+increments the exact association by default; sparse same-target neighbor
+updates remain available with `--neighbors N`. On an 8-token-window TinyStories
+split with 10k training pairs, the primary model reaches 21.26% held-out top-1
+and 42.38% top-5 (13.74%/20.52% for the exact bigram on the same rows,
+8.40%/25.56% for unigram). Warmed generation runs at 516,209 tokens/s on the
+AVX-512 VPOPCNTDQ path; the exact update loop runs at 843,419 pairs/s. A
+character trigram codebook reaches 19.54% top-1 and 41.82% top-5. The codebook
+LSH raises 20% noise recall from 43.4% with the old 8-table index to 87.3%
+with the default 32-table index and 99.4% with the 64-table option. The top-1
+result is still below the 29.44% recurrent Graph-GPT reference on its earlier
+task. Full measurements and limits are in
 [docs/bare_fuzzy.md](docs/bare_fuzzy.md).
 
 Build and run the suites:
@@ -332,12 +334,15 @@ Build and run the suites:
   `<iostream>`.
 - `src/bare/`: BARE hypervector kernels, sharded table, fuzzy memory, model,
   data loader, benchmarks, CLI, and build script. **fuzzy.h** and **fuzzy.cpp**
-  hold the fuzzy cell store and context LSH index.
+  hold the fuzzy cell store, context LSH index and PEXT key groups;
+  **hv_avx512.cpp** adds the runtime AVX-512 VPOPCNTDQ Hamming kernels.
 - `src/python/bare_prepare.py`: 10k-pair TinyStories task and vocabulary. The
   `--window 8` option creates the wider context task in **data/bare_k8/**.
 - `src/python/experiments/run_bare.py`: exact BARE benchmark suite and summary.
 - `src/python/experiments/run_bare_fuzzy.py`: fuzzy/VSA benchmark suite and
   **results/bare_fuzzy/summary.json**.
+- `src/python/experiments/bare_fuzzy_sweep.py`: LSH geometry sweep and
+  **results/bare_fuzzy/geometry.json**.
 - `src/python/experiments/bare_fuzzy_probe.py`,
   **bare_fuzzy_index_probe.py**, **bare_independent_val.py**: representation,
   retrieval and validation-sample analysis tools.

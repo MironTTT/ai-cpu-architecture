@@ -1,6 +1,6 @@
 {
   "kind": "bare-generate",
-  "backend": "avx2",
+  "backend": "avx512",
   "context_mode": "bundle",
   "codebook": "word",
   "memory": "fuzzy",
@@ -9,13 +9,13 @@
   "prompt_tokens": 2,
   "tokens": 30,
   "hit_eos": false,
-  "seconds": 0.0003752,
-  "tok_per_sec": 79957.3561,
-  "ms_per_token": 0.0125066667,
+  "seconds": 9.6e-05,
+  "tok_per_sec": 312500,
+  "ms_per_token": 0.0032,
   "temperature": 0,
   "top_k": 1,
   "seed": 42,
   "verify_links": true,
   "ignore_eos": true,
-  "text": "Said, he was so happy and said, the little girl named lily. She was so happy and said, you, but she was very happy and"
+  "text": "Said, no, lily was a little girl named lily. She loved to play with his toy cars. They all the way, lily. She was"
 }

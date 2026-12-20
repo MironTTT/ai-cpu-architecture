@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <iosfwd>
+#include <memory>
 #include <vector>
 
 namespace bare {
@@ -40,8 +41,9 @@ public:
     bool update(const HV& ctx, uint16_t target, int neighbors, int radiusBits,
                 FuzzyUpdateStats* stats = nullptr);
 
-    // Append up to topM stored cells ordered by Hamming distance to ctx.
-    // Ties are broken by cell id. Clears out first.
+    // Retain up to topM stored cells with the smallest Hamming distance to
+    // ctx. Selection ties are broken by cell id; the output order is
+    // unspecified. Clears out first.
     void query(const HV& ctx, int topM, std::vector<FuzzyHit>& out);
 
     int tables() const noexcept { return tables_; }
@@ -59,8 +61,20 @@ public:
 private:
     void insertCell(const HV& key, uint16_t target);
     void rebuildIndex();
+    void rebuildCsr();
+    void queryImpl(const HV& ctx, int topM, std::vector<FuzzyHit>& out, bool useCsr,
+                   bool sortHits);
+    bool findExactCell(const HV& ctx, uint16_t target, int& cell);
     int extractKey(const HV& v, int table) const noexcept;
     const HV& keyAt(int cell) const noexcept { return keyVecs_[static_cast<size_t>(cell)]; }
+    uint16_t targetOf(size_t c) const noexcept {
+        return static_cast<uint16_t>(meta_[c] & 0xffffu);
+    }
+    uint16_t countOf(size_t c) const noexcept { return static_cast<uint16_t>(meta_[c] >> 16); }
+    void incrementCount(size_t c) noexcept {
+        if (countOf(c) != 0xffffu) meta_[c] += 0x10000u;
+    }
+    bool markSeen(size_t c) noexcept;
 
     int tables_ = 0;
     int keyBits_ = 0;
@@ -68,16 +82,25 @@ private:
     size_t capacity_ = 0;
     size_t size_ = 0;
     std::vector<HV> keyVecs_;
-    std::vector<uint16_t> targets_;
-    std::vector<uint16_t> counts_;
+    std::vector<uint32_t> meta_;   // low 16 bits: target, high 16 bits: count
     std::vector<int32_t> head_;
     std::vector<int32_t> next_;
     std::vector<uint16_t> bitPos_;
-    std::vector<uint32_t> stamp_;
-    uint32_t stampCounter_ = 0;
+    std::vector<hv::BitGroup> keyGroups_;
+    std::vector<uint8_t> groupCounts_;
+    bool usePext_ = false;
+    std::vector<uint64_t> seenBits_;
+    // Contiguous per-bucket cell lists rebuilt after insert batches. The
+    // linked head_/next_ index stays available for sparse update queries.
+    std::vector<uint32_t> bucketStart_;
+    std::vector<uint32_t> bucketCells_;
+    bool csrDirty_ = true;
     size_t lastCandidates_ = 0;
     std::vector<FuzzyHit> scratch_;
     std::vector<FuzzyHit> updateHits_;
+    std::unique_ptr<int32_t[]> candidateIds_;
+    std::unique_ptr<uint16_t[]> candidateDist_;
+
 };
 
 }   // namespace bare

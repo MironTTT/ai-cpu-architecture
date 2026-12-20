@@ -21,6 +21,20 @@ inline void store256(void* p, __m256i v) noexcept {
 
 bool avx2Linked() noexcept { return true; }
 
+void extractKeysBmi2(const uint64_t* words, const BitGroup* groups,
+                     const uint8_t* groupCounts, int tables, int stride,
+                     int32_t* out) noexcept {
+    for (int t = 0; t < tables; ++t) {
+        const BitGroup* g = groups + static_cast<size_t>(t) * stride;
+        const int count = groupCounts[t];
+        uint64_t key = 0;
+        for (int j = 0; j < count; ++j) {
+            key |= _pext_u64(words[g[j].word], g[j].mask) << g[j].offset;
+        }
+        out[t] = static_cast<int32_t>(key);
+    }
+}
+
 void xorAvx2(HV& dst, const HV& a, const HV& b) noexcept {
     for (int i = 0; i < kChunks; ++i) {
         const __m256i va = load256(reinterpret_cast<const char*>(&a) + i * 32);
@@ -67,6 +81,41 @@ int hammingAvx2(const HV& a, const HV& b) noexcept {
     alignas(32) uint64_t lanes[4];
     _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), sums);
     return static_cast<int>(lanes[0] + lanes[1] + lanes[2] + lanes[3]);
+}
+
+void hammingBatchAvx2(const HV& ctx, const HV* base, const int32_t* cells, int n,
+                      uint16_t* out) noexcept {
+    alignas(32) static const unsigned char nibble[32] = {
+        0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
+        0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
+    };
+    const __m256i lut = _mm256_load_si256(reinterpret_cast<const __m256i*>(nibble));
+    const __m256i mask = _mm256_set1_epi8(0x0f);
+    const __m256i zero = _mm256_setzero_si256();
+    __m256i q0 = load256(reinterpret_cast<const char*>(&ctx) + 0);
+    __m256i q1 = load256(reinterpret_cast<const char*>(&ctx) + 32);
+    __m256i q2 = load256(reinterpret_cast<const char*>(&ctx) + 64);
+    __m256i q3 = load256(reinterpret_cast<const char*>(&ctx) + 96);
+    alignas(32) uint64_t lanes[4];
+    for (int i = 0; i < n; ++i) {
+        const char* p = reinterpret_cast<const char*>(&base[cells[i]]);
+        __m256i x0 = _mm256_xor_si256(q0, load256(p + 0));
+        __m256i x1 = _mm256_xor_si256(q1, load256(p + 32));
+        __m256i x2 = _mm256_xor_si256(q2, load256(p + 64));
+        __m256i x3 = _mm256_xor_si256(q3, load256(p + 96));
+        x0 = _mm256_add_epi8(_mm256_shuffle_epi8(lut, _mm256_and_si256(x0, mask)),
+                             _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(x0, 4), mask)));
+        x1 = _mm256_add_epi8(_mm256_shuffle_epi8(lut, _mm256_and_si256(x1, mask)),
+                             _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(x1, 4), mask)));
+        x2 = _mm256_add_epi8(_mm256_shuffle_epi8(lut, _mm256_and_si256(x2, mask)),
+                             _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(x2, 4), mask)));
+        x3 = _mm256_add_epi8(_mm256_shuffle_epi8(lut, _mm256_and_si256(x3, mask)),
+                             _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(x3, 4), mask)));
+        const __m256i total = _mm256_add_epi8(_mm256_add_epi8(x0, x1), _mm256_add_epi8(x2, x3));
+        const __m256i sums = _mm256_sad_epu8(total, zero);
+        _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), sums);
+        out[i] = static_cast<uint16_t>(lanes[0] + lanes[1] + lanes[2] + lanes[3]);
+    }
 }
 
 void rotateLeftAvx2(const HV& src, int r, HV& dst) noexcept {

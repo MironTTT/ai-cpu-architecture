@@ -1,6 +1,6 @@
 {
   "kind": "bare-eval",
-  "backend": "avx2",
+  "backend": "avx512",
   "context_mode": "exact",
   "codebook": "word",
   "memory": "exact",

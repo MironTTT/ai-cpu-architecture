@@ -71,8 +71,8 @@ def default_weights(k: int) -> str:
 
 
 def train_config(name: str, *, context_mode: str, context_window: int,
-                 codebook: str, lsh_tables: int = 12, neighbors: int = 4,
-                 memory: str = "fuzzy") -> Path:
+                 codebook: str, lsh_tables: int = 16, lsh_key_bits: int = 15,
+                 neighbors: int = 1, memory: str = "fuzzy") -> Path:
     model = OUT / f"model-{name}.bare"
     json_path = OUT / f"train-{name}.json"
     args = [
@@ -94,7 +94,7 @@ def train_config(name: str, *, context_mode: str, context_window: int,
         "--char-n", "3",
         "--memory", memory,
         "--lsh-tables", str(lsh_tables),
-        "--lsh-key-bits", "13",
+        "--lsh-key-bits", str(lsh_key_bits),
         "--neighbors", str(neighbors),
         "--radius", "384",
         "--top-m", "32",
@@ -130,9 +130,9 @@ def main() -> None:
         "k8-char": dict(context_mode="bundle", context_window=8, codebook="char"),
         "k8-xor": dict(context_mode="xor", context_window=8, codebook="word"),
         "k8-word-t8": dict(context_mode="bundle", context_window=8, codebook="word",
-                           lsh_tables=8),
+                           lsh_tables=8, lsh_key_bits=13),
         "k8-word-t32": dict(context_mode="bundle", context_window=8, codebook="word",
-                            lsh_tables=32),
+                            lsh_tables=32, lsh_key_bits=13),
         "k8-word-n1": dict(context_mode="bundle", context_window=8, codebook="word",
                            neighbors=1),
         "k8-word-n8": dict(context_mode="bundle", context_window=8, codebook="word",

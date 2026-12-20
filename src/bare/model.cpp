@@ -53,23 +53,62 @@ int sampleCandidates(const std::vector<Candidate>& sortedCandidates, double temp
     return static_cast<int>(sortedCandidates.back().target);
 }
 
+inline bool softBetter(const SoftCandidate& a, const SoftCandidate& b) noexcept {
+    if (a.score != b.score) return a.score > b.score;
+    return a.target < b.target;
+}
+
+// Keep the `keep` best soft candidates in data[0..n).
+void selectBestSoft(SoftCandidate* data, size_t n, size_t keep) noexcept {
+    if (keep == 0 || keep >= n) return;
+    auto siftDown = [&](size_t i) {
+        for (;;) {
+            const size_t left = i * 2 + 1;
+            if (left >= keep) break;
+            size_t worst = i;
+            if (softBetter(data[worst], data[left])) worst = left;
+            const size_t right = left + 1;
+            if (right < keep && softBetter(data[worst], data[right])) worst = right;
+            if (worst == i) break;
+            const SoftCandidate tmp = data[i];
+            data[i] = data[worst];
+            data[worst] = tmp;
+            i = worst;
+        }
+    };
+    for (size_t i = keep / 2; i-- > 0;) siftDown(i);
+    for (size_t i = keep; i < n; ++i) {
+        if (softBetter(data[i], data[0])) {
+            data[0] = data[i];
+            siftDown(0);
+        }
+    }
+}
+
 int sampleSoftCandidates(const std::vector<SoftCandidate>& sortedCandidates, double temperature,
                          std::mt19937_64& rng) {
     if (sortedCandidates.empty()) return -1;
     if (temperature <= 1e-9) return static_cast<int>(sortedCandidates.front().target);
     double total = 0.0;
-    std::vector<double> weights(sortedCandidates.size());
+    double stackWeights[64];
+    std::vector<double> heapWeights;
+    const size_t n = sortedCandidates.size();
+    double* weights = stackWeights;
+    if (n > 64) {
+        heapWeights.resize(n);
+        weights = heapWeights.data();
+    }
     const double exponent = 1.0 / temperature;
-    for (size_t i = 0; i < sortedCandidates.size(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
         const double base = std::max(sortedCandidates[i].score, 1e-300);
         const double w = std::pow(base, exponent);
         weights[i] = w;
         total += w;
     }
     if (!(total > 0.0)) return static_cast<int>(sortedCandidates.front().target);
-    std::uniform_real_distribution<double> dist(0.0, total);
-    double r = dist(rng);
-    for (size_t i = 0; i < sortedCandidates.size(); ++i) {
+    const double u = static_cast<double>(rng() >> 11) * (1.0 / 9007199254740992.0);
+    double r = u * total;
+    for (size_t i = 0; i < n; ++i) {
         r -= weights[i];
         if (r <= 0.0) return static_cast<int>(sortedCandidates[i].target);
     }
@@ -143,6 +182,10 @@ void BareModel::finalizeContextOptions(std::string& error, bool& ok) {
         return;
     }
     threshold_ = static_cast<int>(total / 2 + 1);
+    fastBundle8_ = contextWindow_ == 8 && weights_.size() == 8 &&
+                   weights_[0] == 1 && weights_[1] == 1 && weights_[2] == 1 &&
+                   weights_[3] == 1 && weights_[4] == 1 && weights_[5] == 1 &&
+                   weights_[6] == 2 && weights_[7] == 4;
     ok = true;
 }
 
@@ -222,6 +265,7 @@ bool BareModel::init(const Vocabulary& vocab, const ModelOptions& options,
         if (!ok) return false;
 
         buildCodebook(vocab_);
+        buildRoleCodebook();
         index_.build(codebook_, hv::mix64(seed_ ^ 0x9e3779b97f4a7c15ULL),
                      codebookTables_, codebookKeyBits_);
         index_.setMaxDist(maxDist_);
@@ -235,15 +279,16 @@ bool BareModel::init(const Vocabulary& vocab, const ModelOptions& options,
         unigram_.assign(n, 0);
         unigramOrder_.clear();
         unigramReady_ = false;
-        score_.assign(n, 0.0);
+        score_.assign(n, 0);
         scoreStamp_.assign(n, 0);
         support_.assign(n, 0);
         nearest_.assign(n, kBits);
         expTable_.resize(static_cast<size_t>(kBits + 1));
         for (int d = 0; d <= kBits; ++d) {
-            expTable_[static_cast<size_t>(d)] = std::exp(-beta_ * static_cast<double>(d));
+            const double v = std::exp(-beta_ * static_cast<double>(d)) * 16777216.0;
+            expTable_[static_cast<size_t>(d)] = static_cast<uint32_t>(v + 0.5);
         }
-        priorScore_.assign(n, 0.0);
+        priorScore_.assign(n, 0);
         scoreCounter_ = 0;
         scoreTouched_.clear();
         scoreTouched_.reserve(512);
@@ -251,6 +296,7 @@ bool BareModel::init(const Vocabulary& vocab, const ModelOptions& options,
         fuzzyInserted_ = 0;
         fuzzyReinforced_ = 0;
         fuzzyExactHits_ = 0;
+        ensureUnigramOrder();
     } catch (const std::exception& e) {
         error = e.what();
         return false;
@@ -304,41 +350,67 @@ void BareModel::buildCodebook(const Vocabulary& vocab) {
     }
 }
 
+void BareModel::buildRoleCodebook() {
+    const size_t n = codebook_.size();
+    const size_t roles = static_cast<size_t>(contextWindow_);
+    if (n == 0 || roles == 0) {
+        roleCodebook_.clear();
+        return;
+    }
+    roleCodebook_.resize(roles * n);
+    for (size_t pos = 0; pos < roles; ++pos) {
+        const int shift = (static_cast<int>(pos) * kRoleStride) & (kBits - 1);
+        HV* dst = roleCodebook_.data() + pos * n;
+        if (shift == 0) {
+            std::memcpy(dst, codebook_.data(), n * sizeof(HV));
+        } else {
+            for (size_t id = 0; id < n; ++id) {
+                hv::rotateLeft(codebook_[id], shift, dst[id]);
+            }
+        }
+    }
+}
+
 void BareModel::contextVector(const uint16_t* contextTokens, HV& out) const {
+    const int offset = window_ - contextWindow_;
     if (contextMode_ == ContextMode::Exact) {
-        HV acc;
-        hv::zero(acc);
-        const int offset = window_ - contextWindow_;
+        hv::zero(out);
+        if (!roleCodebook_.empty()) {
+            const size_t n = codebook_.size();
+            for (int pos = 0; pos < contextWindow_; ++pos) {
+                const uint16_t id = contextTokens[offset + pos];
+                if (id >= n) continue;
+                const HV& role = roleCodebook_[static_cast<size_t>(pos) * n + id];
+                hv::xorInto(out, out, role);
+            }
+            return;
+        }
         for (int pos = 0; pos < contextWindow_; ++pos) {
             const uint16_t id = contextTokens[offset + pos];
             if (id >= codebook_.size()) continue;
-            const HV& word = codebook_[id];
-            const int shift = (pos * kRoleStride) & (kBits - 1);
-            if (shift == 0) {
-                hv::xorInto(acc, acc, word);
-            } else {
-                HV rotated;
-                hv::rotateLeft(word, shift, rotated);
-                hv::xorInto(acc, acc, rotated);
-            }
+            HV rotated;
+            hv::rotateLeft(codebook_[id], (pos * kRoleStride) & (kBits - 1), rotated);
+            hv::xorInto(out, out, rotated);
         }
-        out = acc;
         return;
     }
 
-    HV inputs[16];
+    const HV* inputs[16];
+    HV fallbackInputs[16];
     uint16_t wts[16];
     int n = 0;
     uint32_t total = 0;
-    const int offset = window_ - contextWindow_;
+    const size_t vocabCount = codebook_.size();
     for (int pos = 0; pos < contextWindow_; ++pos) {
         const uint16_t id = contextTokens[offset + pos];
-        if (id >= codebook_.size()) continue;
-        const int shift = (pos * kRoleStride) & (kBits - 1);
-        if (shift == 0) {
-            inputs[n] = codebook_[id];
+        if (id >= vocabCount) continue;
+        if (!roleCodebook_.empty()) {
+            inputs[n] = &roleCodebook_[static_cast<size_t>(pos) * vocabCount + id];
         } else {
-            hv::rotateLeft(codebook_[id], shift, inputs[n]);
+            const int shift = (pos * kRoleStride) & (kBits - 1);
+            if (shift == 0) fallbackInputs[n] = codebook_[id];
+            else hv::rotateLeft(codebook_[id], shift, fallbackInputs[n]);
+            inputs[n] = &fallbackInputs[n];
         }
         wts[n] = weights_[static_cast<size_t>(pos)];
         total += wts[n];
@@ -350,7 +422,43 @@ void BareModel::contextVector(const uint16_t* contextTokens, HV& out) const {
     }
     if (contextMode_ == ContextMode::Xor) {
         hv::zero(out);
-        for (int i = 0; i < n; ++i) hv::xorInto(out, out, inputs[i]);
+        for (int i = 0; i < n; ++i) hv::xorInto(out, out, *inputs[i]);
+        return;
+    }
+    if (fastBundle8_ && n == 8) {
+        // Weights are [1,1,1,1,1,1,2,4] and the threshold is 7. Compress the
+        // six unit bits, the 2-bit and the 4-bit into a two-plane sum with
+        // carry-save adders, then test >= 7 with one AND/OR expression.
+        const HV& a = *inputs[0];
+        const HV& b = *inputs[1];
+        const HV& c = *inputs[2];
+        const HV& d = *inputs[3];
+        const HV& e = *inputs[4];
+        const HV& f = *inputs[5];
+        const HV& q = *inputs[6];
+        const HV& r = *inputs[7];
+        for (int w = 0; w < kWords; ++w) {
+            const uint64_t p0 = a.w[w], p1 = b.w[w], p2 = c.w[w];
+            const uint64_t p3 = d.w[w], p4 = e.w[w], p5 = f.w[w];
+            const uint64_t qw = q.w[w], rw = r.w[w];
+
+            const uint64_t sA = p0 ^ p1 ^ p2;
+            const uint64_t cA = (p0 & p1) | (p2 & (p0 ^ p1));
+            const uint64_t sB = p3 ^ p4 ^ p5;
+            const uint64_t cB = (p3 & p4) | (p5 & (p3 ^ p4));
+            const uint64_t t0 = sA ^ sB;
+            const uint64_t t1 = sA & sB;
+            const uint64_t u0 = cA ^ cB;
+            const uint64_t u1 = cA & cB;
+            const uint64_t v0 = t1 ^ u0;
+            const uint64_t v1 = t1 & u0;
+            const uint64_t c4 = v1 | u1;
+            const uint64_t nv0 = v0 ^ qw;
+            const uint64_t nv2 = v0 & qw;
+            const uint64_t w4 = c4 ^ nv2 ^ rw;
+            const uint64_t w8 = (c4 & nv2) | (rw & (c4 ^ nv2));
+            out.w[w] = w8 | (w4 & nv0 & t0);
+        }
         return;
     }
 
@@ -363,7 +471,7 @@ void BareModel::contextVector(const uint16_t* contextTokens, HV& out) const {
             uint32_t weight = wts[i];
             int bit = 0;
             while (weight != 0) {
-                if ((weight & 1u) != 0) addPlane(acc, planes, inputs[i].w[w], bit);
+                if ((weight & 1u) != 0) addPlane(acc, planes, inputs[i]->w[w], bit);
                 weight >>= 1;
                 ++bit;
             }
@@ -424,10 +532,10 @@ void BareModel::query(const HV& ctx, std::vector<Candidate>& out) {
         const uint16_t t = static_cast<uint16_t>(h.target);
         if (scoreStamp_[t] != scoreCounter_) {
             scoreStamp_[t] = scoreCounter_;
-            score_[t] = 0.0;
+            score_[t] = 0;
             scoreTouched_.push_back(t);
         }
-        score_[t] += static_cast<double>(h.count);
+        score_[t] += static_cast<uint64_t>(h.count);
     }
     out.reserve(scoreTouched_.size());
     for (uint16_t t : scoreTouched_) {
@@ -457,13 +565,14 @@ void BareModel::querySoft(const HV& ctx, std::vector<SoftCandidate>& out) {
         const uint16_t t = static_cast<uint16_t>(h.target);
         if (scoreStamp_[t] != scoreCounter_) {
             scoreStamp_[t] = scoreCounter_;
-            score_[t] = 0.0;
+            score_[t] = 0;
             support_[t] = 0;
             nearest_[t] = kBits;
             scoreTouched_.push_back(t);
         }
-        score_[t] += expTable_[static_cast<size_t>(std::min(h.dist, kBits))] *
-                     static_cast<double>(h.count);
+        score_[t] += static_cast<uint64_t>(
+                         expTable_[static_cast<size_t>(std::min(h.dist, kBits))]) *
+                     static_cast<uint64_t>(h.count);
         support_[t] += static_cast<uint32_t>(h.count);
         if (h.dist < nearest_[t]) nearest_[t] = h.dist;
     }
@@ -473,7 +582,7 @@ void BareModel::querySoft(const HV& ctx, std::vector<SoftCandidate>& out) {
         if (t >= score_.size()) continue;
         if (scoreStamp_[t] != scoreCounter_) {
             scoreStamp_[t] = scoreCounter_;
-            score_[t] = 0.0;
+            score_[t] = 0;
             support_[t] = 0;
             nearest_[t] = kBits;
             scoreTouched_.push_back(t);
@@ -481,10 +590,10 @@ void BareModel::querySoft(const HV& ctx, std::vector<SoftCandidate>& out) {
     }
     out.reserve(scoreTouched_.size());
     for (uint16_t t : scoreTouched_) {
-        const double prior = priorScore_[t];
         SoftCandidate c;
         c.target = t;
-        c.score = score_[t] + prior;
+        c.score = static_cast<double>(score_[t] + static_cast<uint64_t>(priorScore_[t])) *
+                  kScoreScaleInv;
         c.nearestDist = nearest_[t];
         c.support = static_cast<uint16_t>(std::min<uint32_t>(support_[t], 0xffffu));
         out.push_back(c);
@@ -559,9 +668,11 @@ void BareModel::ensureUnigramOrder() {
         if (unigram_[a] != unigram_[b]) return unigram_[a] > unigram_[b];
         return a < b;
     });
-    if (priorScore_.size() != unigram_.size()) priorScore_.assign(unigram_.size(), 0.0);
+    if (priorScore_.size() != unigram_.size()) priorScore_.assign(unigram_.size(), 0);
     for (size_t id = 0; id < unigram_.size(); ++id) {
-        priorScore_[id] = priorScale_ * std::log(static_cast<double>(unigram_[id]) + 1.0);
+        const double v =
+            priorScale_ * std::log(static_cast<double>(unigram_[id]) + 1.0) * 16777216.0;
+        priorScore_[id] = static_cast<int64_t>(v + 0.5);
     }
     unigramReady_ = true;
 }
@@ -593,27 +704,102 @@ Generation BareModel::generate(const std::vector<uint16_t>& promptIds, int maxTo
     std::mt19937_64 rng(rngSeed);
     std::vector<Candidate> raw;
     std::vector<Candidate> selected;
-    std::vector<SoftCandidate> soft;
     std::vector<SoftCandidate> chosen;
+    chosen.reserve(static_cast<size_t>(std::min(topK, 64)));
     HV ctx;
     for (int step = 0; step < maxTokens; ++step) {
         contextVector(history.data(), ctx);
         int next = -1;
         if (fuzzyMode_) {
-            querySoft(ctx, soft);
+            fuzzy_.query(ctx, topM_, fuzzyHits_);
+            if (++scoreCounter_ == 0) {
+                std::fill(scoreStamp_.begin(), scoreStamp_.end(), 0);
+                scoreCounter_ = 1;
+            }
+            scoreTouched_.clear();
+            for (const FuzzyHit& h : fuzzyHits_) {
+                if (h.target >= score_.size()) continue;
+                const uint16_t t = static_cast<uint16_t>(h.target);
+                if (scoreStamp_[t] != scoreCounter_) {
+                    scoreStamp_[t] = scoreCounter_;
+                    score_[t] = 0;
+                    support_[t] = 0;
+                    nearest_[t] = kBits;
+                    scoreTouched_.push_back(t);
+                }
+                score_[t] += static_cast<uint64_t>(
+                                 expTable_[static_cast<size_t>(std::min(h.dist, kBits))]) *
+                             static_cast<uint64_t>(h.count);
+                support_[t] += static_cast<uint32_t>(h.count);
+                if (h.dist < nearest_[t]) nearest_[t] = h.dist;
+            }
+            const int nPrior = std::min<int>(priorTop_,
+                                             static_cast<int>(unigramOrder_.size()));
+            for (int i = 0; i < nPrior; ++i) {
+                const uint16_t t = unigramOrder_[static_cast<size_t>(i)];
+                if (t >= score_.size()) continue;
+                if (scoreStamp_[t] != scoreCounter_) {
+                    scoreStamp_[t] = scoreCounter_;
+                    score_[t] = 0;
+                    support_[t] = 0;
+                    nearest_[t] = kBits;
+                    scoreTouched_.push_back(t);
+                }
+            }
             chosen.clear();
-            for (const SoftCandidate& c : soft) {
-                if (!allowedTarget(c.target, vocabSize(), ignoreEos)) continue;
-                if (verifyLinks && c.support > 0 && c.nearestDist > maxDist_) continue;
-                chosen.push_back(c);
-                if (static_cast<int>(chosen.size()) >= topK) break;
+            if (topK <= 32) {
+                // Insert into the sorted topK directly; typical topK is 5.
+                for (uint16_t t : scoreTouched_) {
+                    if (!allowedTarget(t, vocabSize(), ignoreEos)) continue;
+                    const uint16_t sup =
+                        static_cast<uint16_t>(std::min<uint32_t>(support_[t], 0xffffu));
+                    if (verifyLinks && sup > 0 && nearest_[t] > maxDist_) continue;
+                    SoftCandidate c;
+                    c.target = t;
+                    c.score = static_cast<double>(
+                                  score_[t] + static_cast<uint64_t>(priorScore_[t])) *
+                              kScoreScaleInv;
+                    c.nearestDist = nearest_[t];
+                    c.support = sup;
+                    size_t pos = chosen.size();
+                    while (pos > 0 && softBetter(c, chosen[pos - 1])) --pos;
+                    if (pos < static_cast<size_t>(topK)) {
+                        if (chosen.size() < static_cast<size_t>(topK)) {
+                            chosen.push_back(SoftCandidate{});
+                        }
+                        for (size_t j = chosen.size() - 1; j > pos; --j) {
+                            chosen[j] = chosen[j - 1];
+                        }
+                        chosen[pos] = c;
+                    }
+                }
+            } else {
+                for (uint16_t t : scoreTouched_) {
+                    if (!allowedTarget(t, vocabSize(), ignoreEos)) continue;
+                    const uint16_t sup =
+                        static_cast<uint16_t>(std::min<uint32_t>(support_[t], 0xffffu));
+                    if (verifyLinks && sup > 0 && nearest_[t] > maxDist_) continue;
+                    SoftCandidate c;
+                    c.target = t;
+                    c.score = static_cast<double>(
+                                  score_[t] + static_cast<uint64_t>(priorScore_[t])) *
+                              kScoreScaleInv;
+                    c.nearestDist = nearest_[t];
+                    c.support = sup;
+                    chosen.push_back(c);
+                }
+                if (chosen.size() > static_cast<size_t>(topK)) {
+                    selectBestSoft(chosen.data(), chosen.size(), static_cast<size_t>(topK));
+                    chosen.resize(static_cast<size_t>(topK));
+                }
+                if (!chosen.empty()) std::sort(chosen.begin(), chosen.end(), softBetter);
             }
             if (chosen.empty()) {
                 for (uint16_t id : unigramOrder_) {
                     if (!allowedTarget(id, vocabSize(), ignoreEos)) continue;
                     SoftCandidate c;
                     c.target = id;
-                    c.score = priorScore_[id];
+                    c.score = static_cast<double>(priorScore_[id]) * kScoreScaleInv;
                     c.support = 0;
                     c.nearestDist = kBits;
                     chosen.push_back(c);
@@ -913,6 +1099,7 @@ bool BareModel::load(const std::string& path, std::string& error) {
             return false;
         }
         buildCodebook(vocab_);
+        buildRoleCodebook();
         index_.build(codebook_, hv::mix64(seed_ ^ 0x9e3779b97f4a7c15ULL),
                      codebookTables_, codebookKeyBits_);
         index_.setMaxDist(maxDist_);
@@ -935,15 +1122,16 @@ bool BareModel::load(const std::string& path, std::string& error) {
         }
         unigramOrder_.clear();
         unigramReady_ = false;
-        score_.assign(n, 0.0);
+        score_.assign(n, 0);
         scoreStamp_.assign(n, 0);
         support_.assign(n, 0);
         nearest_.assign(n, kBits);
         expTable_.resize(static_cast<size_t>(kBits + 1));
         for (int d = 0; d <= kBits; ++d) {
-            expTable_[static_cast<size_t>(d)] = std::exp(-beta_ * static_cast<double>(d));
+            const double v = std::exp(-beta_ * static_cast<double>(d)) * 16777216.0;
+            expTable_[static_cast<size_t>(d)] = static_cast<uint32_t>(v + 0.5);
         }
-        priorScore_.assign(n, 0.0);
+        priorScore_.assign(n, 0);
         scoreCounter_ = 0;
         scoreTouched_.clear();
         scoreTouched_.reserve(512);
@@ -951,6 +1139,7 @@ bool BareModel::load(const std::string& path, std::string& error) {
         fuzzyInserted_ = 0;
         fuzzyReinforced_ = 0;
         fuzzyExactHits_ = 0;
+        ensureUnigramOrder();
     } catch (const std::exception& e) {
         error = e.what();
         return false;

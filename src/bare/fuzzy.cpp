@@ -12,6 +12,43 @@
 
 namespace bare {
 
+namespace {
+
+inline bool hitBetter(const FuzzyHit& a, const FuzzyHit& b) noexcept {
+    if (a.dist != b.dist) return a.dist < b.dist;
+    return a.cell < b.cell;
+}
+
+// Keep the `keep` smallest hits in data[0..n). The first `keep` entries form
+// a max-heap by (dist, cell), so a worse element sits at the root.
+void selectBestHits(FuzzyHit* data, size_t n, size_t keep) noexcept {
+    if (keep == 0 || keep >= n) return;
+    auto siftDown = [&](size_t i) {
+        for (;;) {
+            const size_t left = i * 2 + 1;
+            if (left >= keep) break;
+            size_t worst = i;
+            if (hitBetter(data[worst], data[left])) worst = left;
+            const size_t right = left + 1;
+            if (right < keep && hitBetter(data[worst], data[right])) worst = right;
+            if (worst == i) break;
+            const FuzzyHit tmp = data[i];
+            data[i] = data[worst];
+            data[worst] = tmp;
+            i = worst;
+        }
+    };
+    for (size_t i = keep / 2; i-- > 0;) siftDown(i);
+    for (size_t i = keep; i < n; ++i) {
+        if (hitBetter(data[i], data[0])) {
+            data[0] = data[i];
+            siftDown(0);
+        }
+    }
+}
+
+}   // namespace
+
 void FuzzyMemory::init(int tableMB, int tables, int keyBits, uint64_t seed) {
     tables = std::max(1, std::min(tables, 64));
     keyBits = std::max(1, std::min(keyBits, 16));
@@ -45,16 +82,24 @@ void FuzzyMemory::setGeometry(size_t capacity, int tables, int keyBits, uint64_t
     capacity_ = capacity;
     size_ = 0;
     keyVecs_.assign(capacity_, HV{});
-    targets_.assign(capacity_, 0);
-    counts_.assign(capacity_, 0);
+    meta_.assign(capacity_, 0);
     head_.assign(static_cast<size_t>(tables_) * static_cast<size_t>(keyCount_), -1);
     next_.assign(static_cast<size_t>(tables_) * capacity_, -1);
     bitPos_.assign(static_cast<size_t>(tables_) * static_cast<size_t>(keyBits_), 0);
-    stamp_.assign(capacity_, 0);
-    stampCounter_ = 0;
+    keyGroups_.assign(static_cast<size_t>(tables_) * 16, hv::BitGroup{0, 0, 0, 0});
+    groupCounts_.assign(static_cast<size_t>(tables_), 0);
+    usePext_ = hv::usingBmi2();
+    const size_t blocks = (capacity_ + 63) / 64;
+    seenBits_.assign(blocks, 0);
+    bucketStart_.clear();
+    bucketCells_.clear();
+    csrDirty_ = true;
     lastCandidates_ = 0;
     scratch_.clear();
+    scratch_.reserve(1024);
     updateHits_.clear();
+    candidateIds_.reset(new int32_t[capacity_ + 1]);
+    candidateDist_.reset(new uint16_t[capacity_ + 1]);
 
     uint64_t state = hv::mix64(seed ^ 0x51ED270B9E3779B9ULL);
     std::vector<uint8_t> used(static_cast<size_t>(kBits), 0);
@@ -69,6 +114,27 @@ void FuzzyMemory::setGeometry(size_t capacity, int tables, int keyBits, uint64_t
             used[static_cast<size_t>(pos)] = 1;
             bitPos_[static_cast<size_t>(t) * keyBits_ + j] = static_cast<uint16_t>(pos);
         }
+        // Sorted bit positions let the PEXT path concatenate per-word groups
+        // into the same key bits as the scalar fallback.
+        uint16_t* positions = bitPos_.data() + static_cast<size_t>(t) * keyBits_;
+        std::sort(positions, positions + keyBits_);
+        int group = 0;
+        uint16_t offset = 0;
+        int j = 0;
+        while (j < keyBits_) {
+            const int word = positions[j] >> 6;
+            const uint16_t groupOffset = offset;
+            uint64_t mask = 0;
+            while (j < keyBits_ && (positions[j] >> 6) == word) {
+                mask |= 1ULL << (positions[j] & 63);
+                ++j;
+                ++offset;
+            }
+            keyGroups_[static_cast<size_t>(t) * 16 + static_cast<size_t>(group)] =
+                hv::BitGroup{mask, static_cast<uint16_t>(word), groupOffset, 0};
+            ++group;
+        }
+        groupCounts_[static_cast<size_t>(t)] = static_cast<uint8_t>(group);
     }
 }
 
@@ -82,11 +148,18 @@ int FuzzyMemory::extractKey(const HV& v, int table) const noexcept {
     return static_cast<int>(key);
 }
 
+bool FuzzyMemory::markSeen(size_t c) noexcept {
+    const size_t block = c >> 6;
+    const uint64_t bit = 1ULL << (c & 63);
+    const uint64_t old = seenBits_[block];
+    seenBits_[block] = old | bit;
+    return (old & bit) == 0;
+}
+
 void FuzzyMemory::insertCell(const HV& key, uint16_t target) {
     const int cell = static_cast<int>(size_);
     keyVecs_[static_cast<size_t>(cell)] = key;
-    targets_[static_cast<size_t>(cell)] = target;
-    counts_[static_cast<size_t>(cell)] = 1;
+    meta_[static_cast<size_t>(cell)] = static_cast<uint32_t>(target) | 0x10000u;
     for (int t = 0; t < tables_; ++t) {
         const int k = extractKey(key, t);
         const size_t headIndex = static_cast<size_t>(t) * keyCount_ + k;
@@ -94,13 +167,13 @@ void FuzzyMemory::insertCell(const HV& key, uint16_t target) {
         head_[headIndex] = cell;
     }
     ++size_;
+    csrDirty_ = true;
 }
 
 void FuzzyMemory::rebuildIndex() {
     std::fill(head_.begin(), head_.end(), -1);
     std::fill(next_.begin(), next_.end(), -1);
-    std::fill(stamp_.begin(), stamp_.end(), 0);
-    stampCounter_ = 0;
+    std::fill(seenBits_.begin(), seenBits_.end(), 0);
     lastCandidates_ = 0;
     for (size_t c = 0; c < size_; ++c) {
         for (int t = 0; t < tables_; ++t) {
@@ -110,6 +183,48 @@ void FuzzyMemory::rebuildIndex() {
             head_[headIndex] = static_cast<int>(c);
         }
     }
+    rebuildCsr();
+}
+
+void FuzzyMemory::rebuildCsr() {
+    const size_t bucketCount = static_cast<size_t>(tables_) * static_cast<size_t>(keyCount_);
+    bucketStart_.assign(bucketCount + 1, 0);
+    for (size_t c = 0; c < size_; ++c) {
+        for (int t = 0; t < tables_; ++t) {
+            const int k = extractKey(keyVecs_[c], t);
+            ++bucketStart_[static_cast<size_t>(t) * keyCount_ + k + 1];
+        }
+    }
+    for (size_t i = 1; i <= bucketCount; ++i) bucketStart_[i] += bucketStart_[i - 1];
+    bucketCells_.resize(static_cast<size_t>(tables_) * size_);
+    std::vector<uint32_t> pos(bucketStart_.begin(), bucketStart_.end() - 1);
+    for (size_t c = 0; c < size_; ++c) {
+        for (int t = 0; t < tables_; ++t) {
+            const int k = extractKey(keyVecs_[c], t);
+            const size_t b = static_cast<size_t>(t) * keyCount_ + k;
+            bucketCells_[pos[b]++] = static_cast<uint32_t>(c);
+        }
+    }
+    csrDirty_ = false;
+}
+
+bool FuzzyMemory::findExactCell(const HV& ctx, uint16_t target, int& cell) {
+    if (size_ == 0) return false;
+    std::memset(seenBits_.data(), 0, seenBits_.size() * sizeof(uint64_t));
+    for (int t = 0; t < tables_; ++t) {
+        const int key = extractKey(ctx, t);
+        int id = head_[static_cast<size_t>(t) * keyCount_ + key];
+        while (id >= 0) {
+            const size_t c = static_cast<size_t>(id);
+            if (markSeen(c) && targetOf(c) == target &&
+                std::memcmp(&keyVecs_[c], &ctx, sizeof(HV)) == 0) {
+                cell = id;
+                return true;
+            }
+            id = next_[static_cast<size_t>(t) * capacity_ + c];
+        }
+    }
+    return false;
 }
 
 bool FuzzyMemory::update(const HV& ctx, uint16_t target, int neighbors, int radiusBits,
@@ -118,8 +233,25 @@ bool FuzzyMemory::update(const HV& ctx, uint16_t target, int neighbors, int radi
     if (!stats) stats = &local;
     *stats = FuzzyUpdateStats{};
     radiusBits = std::max(0, std::min(radiusBits, kBits));
-    const int wanted = std::max(64, neighbors * 4);
-    query(ctx, wanted, updateHits_);
+    const int limit = std::max(1, neighbors);
+
+    if (limit <= 1) {
+        int exactCell = -1;
+        stats->exactHit = findExactCell(ctx, target, exactCell);
+        if (stats->exactHit) {
+            incrementCount(static_cast<size_t>(exactCell));
+            stats->reinforced = 1;
+            return true;
+        }
+        if (size_ >= capacity_) return false;
+        insertCell(ctx, target);
+        stats->inserted = true;
+        stats->reinforced = 1;
+        return true;
+    }
+
+    const int wanted = std::max(64, limit * 4);
+    queryImpl(ctx, wanted, updateHits_, false, true);
 
     int exactCell = -1;
     for (const FuzzyHit& h : updateHits_) {
@@ -129,34 +261,26 @@ bool FuzzyMemory::update(const HV& ctx, uint16_t target, int neighbors, int radi
         }
     }
     stats->exactHit = exactCell >= 0;
-    const int limit = std::max(1, neighbors);
     if (exactCell >= 0) {
-        uint16_t& count = counts_[static_cast<size_t>(exactCell)];
-        if (count != 0xffffu) ++count;
+        incrementCount(static_cast<size_t>(exactCell));
         stats->reinforced = 1;
-        if (limit > 1) {
-            for (const FuzzyHit& h : updateHits_) {
-                if (stats->reinforced >= limit) break;
-                if (h.cell == exactCell) continue;
-                if (h.target == target && h.dist <= radiusBits) {
-                    uint16_t& other = counts_[static_cast<size_t>(h.cell)];
-                    if (other != 0xffffu) ++other;
-                    ++stats->reinforced;
-                }
+        for (const FuzzyHit& h : updateHits_) {
+            if (stats->reinforced >= limit) break;
+            if (h.cell == exactCell) continue;
+            if (h.target == target && h.dist <= radiusBits) {
+                incrementCount(static_cast<size_t>(h.cell));
+                ++stats->reinforced;
             }
         }
         return true;
     }
 
     int reinforced = 0;
-    if (limit > 1) {
-        for (const FuzzyHit& h : updateHits_) {
-            if (reinforced >= limit - 1) break;
-            if (h.target == target && h.dist <= radiusBits) {
-                uint16_t& other = counts_[static_cast<size_t>(h.cell)];
-                if (other != 0xffffu) ++other;
-                ++reinforced;
-            }
+    for (const FuzzyHit& h : updateHits_) {
+        if (reinforced >= limit - 1) break;
+        if (h.target == target && h.dist <= radiusBits) {
+            incrementCount(static_cast<size_t>(h.cell));
+            ++reinforced;
         }
     }
     if (size_ >= capacity_) {
@@ -169,69 +293,139 @@ bool FuzzyMemory::update(const HV& ctx, uint16_t target, int neighbors, int radi
     return true;
 }
 
-void FuzzyMemory::query(const HV& ctx, int topM, std::vector<FuzzyHit>& out) {
+void FuzzyMemory::queryImpl(const HV& ctx, int topM, std::vector<FuzzyHit>& out,
+                            bool useCsr, bool sortHits) {
     out.clear();
     lastCandidates_ = 0;
     if (size_ == 0 || topM <= 0) return;
-    if (++stampCounter_ == 0) {
-        std::fill(stamp_.begin(), stamp_.end(), 0);
-        stampCounter_ = 1;
+    std::memset(seenBits_.data(), 0, seenBits_.size() * sizeof(uint64_t));
+
+    if (useCsr) {
+        if (csrDirty_) rebuildCsr();
+        int32_t* ids = candidateIds_.get();
+        uint16_t* dists = candidateDist_.get();
+        size_t count = 0;
+        int32_t keys[64];
+        if (usePext_) {
+            hv::extractKeysBmi2(ctx.w, keyGroups_.data(), groupCounts_.data(), tables_,
+                                16, keys);
+        } else {
+            for (int t = 0; t < tables_; ++t) keys[t] = extractKey(ctx, t);
+        }
+        for (int t = 0; t < tables_; ++t) {
+            const int key = keys[t];
+            const size_t base = static_cast<size_t>(t) * keyCount_ + key;
+            const uint32_t begin = bucketStart_[base];
+            const uint32_t end = bucketStart_[base + 1];
+            for (uint32_t i = begin; i < end; ++i) {
+                const int id = static_cast<int>(bucketCells_[i]);
+                const size_t c = static_cast<size_t>(id);
+                const bool first = markSeen(c);
+                ids[count] = id;
+                count += first ? 1 : 0;
+                // A duplicate rewrites the same free slot, so no branch is
+                // needed on the common path.
+#if defined(_MSC_VER) || defined(__i386__) || defined(__x86_64__)
+                const char* p = reinterpret_cast<const char*>(&keyVecs_[c]);
+                _mm_prefetch(p, _MM_HINT_T0);
+                _mm_prefetch(p + 64, _MM_HINT_T0);
+#endif
+            }
+        }
+        lastCandidates_ = count;
+        if (count == 0) return;
+        hv::hammingBatch(ctx, keyVecs_.data(), ids, static_cast<int>(count), dists);
+        int cutoff = kBits;
+        if (count > static_cast<size_t>(topM)) {
+            if (capacity_ <= 65535) {
+                uint16_t hist[kBits + 1] = {};
+                int minDist = kBits;
+                for (size_t i = 0; i < count; ++i) {
+                    const uint16_t d = dists[i];
+                    ++hist[d];
+                    if (d < minDist) minDist = d;
+                }
+                size_t acc = 0;
+                cutoff = minDist;
+                const size_t keep = static_cast<size_t>(topM);
+                for (; cutoff <= kBits; ++cutoff) {
+                    acc += hist[cutoff];
+                    if (acc >= keep) break;
+                }
+            } else {
+                scratch_.clear();
+                for (size_t i = 0; i < count; ++i) {
+                    const size_t c = static_cast<size_t>(ids[i]);
+                    scratch_.push_back(FuzzyHit{ids[i], targetOf(c), countOf(c), dists[i]});
+                }
+                selectBestHits(scratch_.data(), scratch_.size(),
+                               static_cast<size_t>(topM));
+                scratch_.resize(static_cast<size_t>(topM));
+                out.assign(scratch_.begin(), scratch_.end());
+                return;
+            }
+        }
+        out.reserve(static_cast<size_t>(topM) + 16);
+        for (size_t i = 0; i < count; ++i) {
+            if (dists[i] <= cutoff) {
+                const size_t c = static_cast<size_t>(ids[i]);
+                out.push_back(FuzzyHit{ids[i], targetOf(c), countOf(c), dists[i]});
+            }
+        }
+        return;
     }
+
+    // Linked-list path: used by sparse updates that want distance order.
     scratch_.clear();
     for (int t = 0; t < tables_; ++t) {
         const int key = extractKey(ctx, t);
         int id = head_[static_cast<size_t>(t) * keyCount_ + key];
         while (id >= 0) {
             const size_t c = static_cast<size_t>(id);
-            if (stamp_[c] != stampCounter_) {
-                stamp_[c] = stampCounter_;
-                FuzzyHit h;
-                h.cell = id;
-                scratch_.push_back(h);
+            if (markSeen(c)) {
+                scratch_.push_back(FuzzyHit{id, targetOf(c), countOf(c), kBits});
             }
             id = next_[static_cast<size_t>(t) * capacity_ + c];
         }
     }
     lastCandidates_ = scratch_.size();
     if (scratch_.empty()) return;
-    for (const FuzzyHit& h : scratch_) {
-        const void* p = &keyVecs_[static_cast<size_t>(h.cell)];
-#if defined(_MSC_VER) || defined(__i386__) || defined(__x86_64__)
-        _mm_prefetch(reinterpret_cast<const char*>(p), _MM_HINT_T0);
-#else
-        (void)p;
-#endif
-    }
     for (FuzzyHit& h : scratch_) {
-        const size_t c = static_cast<size_t>(h.cell);
-        h.target = targets_[c];
-        h.count = counts_[c];
-        h.dist = hv::hamming(ctx, keyVecs_[c]);
+        h.dist = hv::hamming(ctx, keyVecs_[static_cast<size_t>(h.cell)]);
     }
-    const size_t m = std::min(static_cast<size_t>(topM), scratch_.size());
-    const auto cmp = [](const FuzzyHit& a, const FuzzyHit& b) {
-        if (a.dist != b.dist) return a.dist < b.dist;
-        return a.cell < b.cell;
-    };
-    if (m < scratch_.size()) {
-        std::nth_element(scratch_.begin(), scratch_.begin() + static_cast<ptrdiff_t>(m - 1),
-                         scratch_.end(), cmp);
-        scratch_.resize(m);
+    if (scratch_.size() > static_cast<size_t>(topM)) {
+        selectBestHits(scratch_.data(), scratch_.size(), static_cast<size_t>(topM));
+        scratch_.resize(static_cast<size_t>(topM));
     }
-    std::sort(scratch_.begin(), scratch_.end(), cmp);
+    if (sortHits) {
+        std::sort(scratch_.begin(), scratch_.end(), [](const FuzzyHit& a, const FuzzyHit& b) {
+            if (a.dist != b.dist) return a.dist < b.dist;
+            return a.cell < b.cell;
+        });
+    }
     out.assign(scratch_.begin(), scratch_.end());
+}
+
+void FuzzyMemory::query(const HV& ctx, int topM, std::vector<FuzzyHit>& out) {
+    queryImpl(ctx, topM, out, true, false);
 }
 
 size_t FuzzyMemory::memoryBytes() const noexcept {
     return sizeof(*this) + keyVecs_.capacity() * sizeof(HV) +
-           targets_.capacity() * sizeof(uint16_t) + counts_.capacity() * sizeof(uint16_t) +
+           meta_.capacity() * sizeof(uint32_t) +
            head_.capacity() * sizeof(int32_t) + next_.capacity() * sizeof(int32_t) +
-           bitPos_.capacity() * sizeof(uint16_t) + stamp_.capacity() * sizeof(uint32_t);
+           bitPos_.capacity() * sizeof(uint16_t) +
+           seenBits_.capacity() * sizeof(uint64_t) +
+           bucketStart_.capacity() * sizeof(uint32_t) +
+           bucketCells_.capacity() * sizeof(uint32_t);
 }
 
 size_t FuzzyMemory::indexBytes() const noexcept {
     return head_.capacity() * sizeof(int32_t) + next_.capacity() * sizeof(int32_t) +
-           bitPos_.capacity() * sizeof(uint16_t) + stamp_.capacity() * sizeof(uint32_t);
+           bitPos_.capacity() * sizeof(uint16_t) +
+           seenBits_.capacity() * sizeof(uint64_t) +
+           bucketStart_.capacity() * sizeof(uint32_t) +
+           bucketCells_.capacity() * sizeof(uint32_t);
 }
 
 bool FuzzyMemory::writeTable(std::ostream& os) const {
@@ -240,9 +434,12 @@ bool FuzzyMemory::writeTable(std::ostream& os) const {
     if (!os) return false;
     os.write(reinterpret_cast<const char*>(keyVecs_.data()),
              static_cast<std::streamsize>(size_ * sizeof(HV)));
-    os.write(reinterpret_cast<const char*>(targets_.data()),
+    std::vector<uint16_t> part(size_);
+    for (size_t c = 0; c < size_; ++c) part[c] = targetOf(c);
+    os.write(reinterpret_cast<const char*>(part.data()),
              static_cast<std::streamsize>(size_ * sizeof(uint16_t)));
-    os.write(reinterpret_cast<const char*>(counts_.data()),
+    for (size_t c = 0; c < size_; ++c) part[c] = countOf(c);
+    os.write(reinterpret_cast<const char*>(part.data()),
              static_cast<std::streamsize>(size_ * sizeof(uint16_t)));
     return static_cast<bool>(os);
 }
@@ -255,11 +452,16 @@ bool FuzzyMemory::readTable(std::istream& is) {
     if (size_ > 0) {
         is.read(reinterpret_cast<char*>(keyVecs_.data()),
                 static_cast<std::streamsize>(size_ * sizeof(HV)));
-        is.read(reinterpret_cast<char*>(targets_.data()),
-                static_cast<std::streamsize>(size_ * sizeof(uint16_t)));
-        is.read(reinterpret_cast<char*>(counts_.data()),
+        std::vector<uint16_t> targets(size_);
+        is.read(reinterpret_cast<char*>(targets.data()),
                 static_cast<std::streamsize>(size_ * sizeof(uint16_t)));
         if (!is) return false;
+        for (size_t c = 0; c < size_; ++c) {
+            uint16_t count = 0;
+            if (!is.read(reinterpret_cast<char*>(&count), sizeof(count))) return false;
+            meta_[c] = static_cast<uint32_t>(targets[c]) |
+                       (static_cast<uint32_t>(count) << 16);
+        }
     }
     rebuildIndex();
     return true;

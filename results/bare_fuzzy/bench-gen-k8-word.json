@@ -1,6 +1,6 @@
 {
   "kind": "bare-bench-gen",
-  "backend": "avx2",
+  "backend": "avx512",
   "context_mode": "bundle",
   "codebook": "word",
   "memory": "fuzzy",
@@ -9,11 +9,11 @@
   "repeats": 5,
   "tokens_per_repeat": 500,
   "total_tokens": 2500,
-  "seconds": 0.0165959,
-  "tok_per_sec": 150639.616,
-  "ms_per_token": 0.00663836,
+  "seconds": 0.0047334,
+  "tok_per_sec": 528161.575,
+  "ms_per_token": 0.00189336,
   "temperature": 0.8,
   "top_k": 5,
   "verify_links": true,
-  "sample": "He had a little girl named lily. She was so excited! She wanted to play with a smile and said, lily was very sad that he liked to the store to see who wanted to play with her mom and said, lily was very nice, she wanted to the park for the door, he was very nice the little girl named lily was so excited to see. He had an idea the little girl was very excited to help you. They were very sad and the toy the girl was so excited to play and put it to play with a big. It! The rain to the little boy named lily was so happy with her mom, lily was playing the toys and the man. They had so happy and a big red. It was a big, but he had to play. They were always. They were very happy to the little girl named lily. She was very excited to the park to play with his friends. They said, no, but the little girl named lily. Lily was so happy. She looked at the park. The little bird was so happy and said, the bunny. They were very excited to play with her. He tried to the top the bird that day, but it was the little bird. He was so happy that day, lily was so happy and said, lily. She was so excited to the top and said, lily learned. The end. The end the little girl with his mommy. He was so he was very. They were for the little girl named lily was very happy and said, you don't the animals and was very happy and decided to her a long, he saw something to the park because the little, she was very sad. They do and saw the park for. They were always had a long white the man the little girl named max. He was so happy to the little girl named timmy. He looked the bird was very happy and said, but she was very excited! He had a. He had an idea and said, you, but she was very excited to go for her mom and saw the little girl named lily. She was very happy the little bird who. He tried. But then, he saw a big dog and said, but it and said to her hands the boy for a big, he tried to the park. He had an idea to the park with his friends, but it was a big smile the big the dog, the little girl was very friendly and said, but it was so happy and couldn't"
+  "sample": "She went, the grass and she was so happy and said. The lion and it was very happy. He liked to play with tom, she was playing with her. He went back and forth. The girl was very patient, but it, so she was so sad. She liked the the. They all. She loved to play with his friends. She had to a shiny and she was the. She took. The little boy and then they were happy that she could. The little girl was glad it was too much. Lily was very happy and said he looked she was very the little the little girl named lily was sad and all around and had lots, they had to go to the store to play. The girl felt. They were all. She said they had a great and said, wow, the girl named lily. One of a strong the man and see. He looked the bird and the bird was inside and the toy and a little boy for a big red, but they could and the toys, he saw a big, juicy the the little girl named lily. She loved watching, and said, wow, you can and a shiny to play. Lily was sad the little girl with him. The end the the, he saw a lot, the little girl was so happy and said, no the little girl named lily. Lily was very happy. The end. He was very excited the girl. One day, she felt a big hive on a. She loved watching and a big, but they were happy and he loved to play with her. The little girl named. She was able, she said, so excited. He felt the wind to play with his toys in the grass to help him. She ran to the store and said, let's have and said, wow and. They saw the bird. The little the ground, she said, let's. She had a great time. The girl felt so, the. They wanted to show the girl and see and said, let's play and said, you have a long the play. She wanted to show, lily, lily was so excited to the store, they saw the. She said, he had a great time. It was a wonderful the trees. The nice and he. She was very happy to be nice, but lily. Lily thought the. So, they had a noise and he had a great and it was. One day, she wanted. He liked the park and the bird and said, the the"
 }

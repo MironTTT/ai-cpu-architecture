@@ -1,6 +1,6 @@
 {
   "kind": "bare-bench-gen",
-  "backend": "avx2",
+  "backend": "avx512",
   "context_mode": "bundle",
   "codebook": "word",
   "memory": "fuzzy",
@@ -9,11 +9,11 @@
   "repeats": 5,
   "tokens_per_repeat": 500,
   "total_tokens": 2500,
-  "seconds": 0.0134558,
-  "tok_per_sec": 185793.487,
-  "ms_per_token": 0.00538232,
+  "seconds": 0.0042538,
+  "tok_per_sec": 587709.812,
+  "ms_per_token": 0.00170152,
   "temperature": 0.8,
   "top_k": 5,
   "verify_links": true,
-  "sample": "They the park and said, he had a big. The little boy and could and said, let's have a new friend and the bird happy. She was very nice. The end. He was so happy with her mom and said, lily was. The little boy said, i'm. The cat the rain, lily was so happy and said, you can and dad and could. The little bird the park and said, you are the little girl named lily and said, i'm the man and the park. They all his friends and said, mommy! The bird the little girl was so excited. She was so happy and she ran. They were very. He quickly to play with his mommy said, he had never the other. She was so happy to the little girl named lily was so happy that day, she wanted to the movie to a little girl named lily. She loved to play with her mom and said, but the man and the bird, the little girl named lily. They were very happy. She had a new friend. The end the little girl named lily. She was careful not. They were and said, you have. They hugged the little girl named lily was so excited that day, timmy said. She loved to play with a new the little girl named lily. She was very excited! He was very happy and couldn't find a little bird to play with the little girl with the little girl felt. She was. The little girl named timmy had to play, she wanted to play with his mom said, but she was very happy, and she was so happy. She was scared and then the top to play with his toys in the man. She was sad and the man to play with his mommy! He was so happy and he decided to play with his friends, and said, lily was very sad. One day, something to help. He tried the little girl named lily was so happy with a little girl named lily. He was very. He looked at the eyes and she was so happy and said, you and the little girl named lily. She was so happy with his mom. She wanted to help him and couldn't and said, you can keep the girl and the little girl named the girl with him the bird felt. They saw a big house the bird the bird hopped the kitchen, timmy never. They were happy. He liked to play with tom and said the other and then the little girl named jack and said, you. They had to play."
+  "sample": "They, but they were. The little girl named lily was very the, she wanted to play in the garden. She was very happy that he dropped the bird felt so and was a big, juicy and see. The bird was so excited that he had a the, lily learned the. He said, no. She was so happy and couldn't. The bird happy, so. He had so happy and she was so happy to help you. She was glad and said it! The little girl felt so happy. She was sad. The day, a very, lily. The girl was sad. She was very sad and couldn't wait, lily was the the car. The family. He looked. She was. She wanted to share. She was very friendly and dad, the. The cat was very happy to the park with. One day, she went to the movie and then the. The little girl named lily. She had a pet. He told the little boy, he would. She went back the to. The boy, the little the bird and the toys. They were. He liked to the top. He looked, the girl the bird happy, she went the little girl with the park for. The little bird. She was very nice and said, you can. They were very sad. They were and the bird felt happy and said, let's. He would always the. His mom. The end first, the little girl who was the stars, lily. One day, she went and said, a. It was very nice to have. They were very. He liked, she had an. So excited. She went back to a big, lily felt a big the. They were always and saw a big. He was very excited. They went home, he got to. He looked. One day he looked. So he could be to play and said, a big red the man. He had to go to the big, it a big teddy. They. Timmy was a big house. The end. They do not, she said, lily, he had a the little, lily saw a worm to play. Lily was a little girl named lily. Lily was so happy and couldn't. The cat, so she wanted to help him. The old, a big. The field the and a big dog the tank and the man the. She told the, a, the girl named lily saw that it. She wanted to show and saw the toy to"
 }

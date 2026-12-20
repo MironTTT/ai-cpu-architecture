@@ -39,9 +39,9 @@ struct ModelOptions {
     int contextWindow = 2;
     std::vector<uint16_t> weights;  // oldest first; empty means recency default
     bool fuzzy = false;
-    int lshTables = 12;
-    int lshKeyBits = 13;
-    int neighbors = 4;
+    int lshTables = 16;
+    int lshKeyBits = 15;
+    int neighbors = 1;
     int radiusBits = 384;
     int topM = 32;
     double beta = 0.02;
@@ -134,22 +134,27 @@ private:
     bool writeHeader(std::ostream& os) const;
     bool readHeader(std::istream& is, std::string& error);
     void buildCodebook(const Vocabulary& vocab);
+    void buildRoleCodebook();
     void finalizeContextOptions(std::string& error, bool& ok);
 
     Vocabulary vocab_;
     std::vector<HV> codebook_;
+    // Rotated token vectors indexed by role position: [pos * vocab + id].
+    // Built once after the codebook so contextVector() does not rotate per token.
+    std::vector<HV> roleCodebook_;
     HashCodebook index_;
     BareMemory memory_;
     FuzzyMemory fuzzy_;
     std::vector<uint32_t> unigram_;
     std::vector<uint16_t> unigramOrder_;
     std::vector<FuzzyHit> fuzzyHits_;
-    std::vector<double> score_;
+    std::vector<uint64_t> score_;
     std::vector<uint32_t> scoreStamp_;
     std::vector<uint32_t> support_;
     std::vector<int> nearest_;
-    std::vector<double> expTable_;
-    std::vector<double> priorScore_;
+    std::vector<uint32_t> expTable_;
+    std::vector<int64_t> priorScore_;
+    static constexpr double kScoreScaleInv = 1.0 / 16777216.0;
     uint32_t scoreCounter_ = 0;
     std::vector<uint16_t> scoreTouched_;
 
@@ -164,6 +169,7 @@ private:
     int contextWindow_ = 2;
     std::vector<uint16_t> weights_;
     int threshold_ = 1;
+    bool fastBundle8_ = false;
     int lshTables_ = 32;
     int lshKeyBits_ = 12;
     int neighbors_ = 4;
