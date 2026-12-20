@@ -1,0 +1,33 @@
+{
+  "kind": "hybrid-eval",
+  "bare_model": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_dialog\\model-k8-semantic256.bare",
+  "eval_file": "E:\\PythonProjects\\ai-cpu-architecture\\data\\bare_dialog\\val_eval.txt",
+  "tokens": 27755,
+  "bare_top": 16,
+  "bare_hint": 0,
+  "threshold": 0.2,
+  "bare_top1": 0.246225905,
+  "bare_top5": 0.434408215,
+  "rerank_top1": 0.242875158,
+  "rerank_top5": 0.454981084,
+  "graph_full_top1": 0.239812646,
+  "graph_full_top5": 0.447234732,
+  "candidate_recall": 0.562781481,
+  "hybrid_top1": 0.257575212,
+  "hybrid_top5": 0.456350207,
+  "bare_share": 0.325310755,
+  "bare_ms": 6488.2213,
+  "graph_ms": 13919.0923,
+  "sweep": [
+    {"threshold": 0, "top1": 0.246225905, "top5": 0.434408215, "bare_share": 1},
+    {"threshold": 0.1, "top1": 0.253575932, "top5": 0.445145019, "bare_share": 0.837074401},
+    {"threshold": 0.2, "top1": 0.257575212, "top5": 0.456350207, "bare_share": 0.325310755},
+    {"threshold": 0.3, "top1": 0.25217078, "top5": 0.457575212, "bare_share": 0.147144659},
+    {"threshold": 0.4, "top1": 0.24428031, "top5": 0.454404612, "bare_share": 0.0803819132},
+    {"threshold": 0.5, "top1": 0.242803099, "top5": 0.4545127, "bare_share": 0.0475589984},
+    {"threshold": 0.6, "top1": 0.242731039, "top5": 0.4545127, "bare_share": 0.0239956765},
+    {"threshold": 0.7, "top1": 0.24269501, "top5": 0.454764907, "bare_share": 0.00868312016},
+    {"threshold": 0.8, "top1": 0.242839128, "top5": 0.454764907, "bare_share": 0.00338677716},
+    {"threshold": 0.9, "top1": 0.242875158, "top5": 0.454872996, "bare_share": 0.00115294542}
+  ]
+}

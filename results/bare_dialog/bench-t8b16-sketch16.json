@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0169617,
+  "tok_per_sec": 88434.5319,
+  "ms_per_token": 0.0113078,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "You like? I think I was good for a living? If it will get there? I have been to vietnam. I will take a good one too. Of it. But it was nice.. I hope so. I'm pretty anxious about it. I love their own?, but it was just her? That. I have never heard of that! I love that. That the beach can be a great place. My dad was a good idea! Sometimes that's easier I had a lot of people are by a small, and I have never seen you, you have to try and you should give it a try. Do not. I've never been a big city? I play the piano in my I will just a regular and it is the best! It's my favorite thing to have a good day! I love to play guitar at you. I like to play video games and read story books. I love the cold. I find I am not have any pets??. I bet that. I think I like to read books. How about you? I've never been to camp. You have a dog and I was in the country! We will. You like to do besides playing in life, I wish I have to stay in my life! It was a lot of fun. No, I like to draw and it is an I can help you like a good time? I work with animals. You don't get me too? I have never been a new job. What kind of work do you want to do? I do not like to listen to too. I have to go to school. Do you have kids? Do you listen, I do not know any jokes. I like that is a really fun and I have been to the gym and a lot of fun. Taking a great day, I am so sorry about it! Do you like the movies? My kids. I don't want to get into a fight but they need to go to? It's like that sounds like a fun and I like talking with you. What kind of music do you listen to? I imagine you have any plans made for fun? Any of course, what do you do for a living? If you don't mind me. A really big animal. Have a good day! I am not a bad color. It all of it! I am just a. I like that song I was the big in an app is the best, that's what. I have a really hard time to watch a"
+}

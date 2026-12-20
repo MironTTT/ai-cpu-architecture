@@ -1,0 +1,33 @@
+{
+  "kind": "hybrid-eval",
+  "bare_model": "results\\bare_dialog\\model-k8-word.bare",
+  "eval_file": "data\\bare_dialog\\val_eval.txt",
+  "tokens": 27755,
+  "bare_top": 16,
+  "bare_hint": 0,
+  "threshold": 0.2,
+  "bare_top1": 0.241650153,
+  "bare_top5": 0.431489822,
+  "rerank_top1": 0.242190596,
+  "rerank_top5": 0.452855341,
+  "graph_full_top1": 0.239812646,
+  "graph_full_top5": 0.447234732,
+  "candidate_recall": 0.556043956,
+  "hybrid_top1": 0.255413439,
+  "hybrid_top5": 0.455449469,
+  "bare_share": 0.293352549,
+  "bare_ms": 4457.3702,
+  "graph_ms": 12378.6535,
+  "sweep": [
+    {"threshold": 0, "top1": 0.241650153, "top5": 0.431489822, "bare_share": 1},
+    {"threshold": 0.1, "top1": 0.249972978, "top5": 0.441794271, "bare_share": 0.805080166},
+    {"threshold": 0.2, "top1": 0.255413439, "top5": 0.455449469, "bare_share": 0.293352549},
+    {"threshold": 0.3, "top1": 0.252278869, "top5": 0.457070798, "bare_share": 0.127580616},
+    {"threshold": 0.4, "top1": 0.245000901, "top5": 0.453575932, "bare_share": 0.0705818771},
+    {"threshold": 0.5, "top1": 0.242622951, "top5": 0.453143578, "bare_share": 0.0362096919},
+    {"threshold": 0.6, "top1": 0.241974419, "top5": 0.452819312, "bare_share": 0.0162493244},
+    {"threshold": 0.7, "top1": 0.242118537, "top5": 0.45296343, "bare_share": 0.00590884525},
+    {"threshold": 0.8, "top1": 0.242118537, "top5": 0.45296343, "bare_share": 0.00241397946},
+    {"threshold": 0.9, "top1": 0.242190596, "top5": 0.452819312, "bare_share": 0.00100882724}
+  ]
+}

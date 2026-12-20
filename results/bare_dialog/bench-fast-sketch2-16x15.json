@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0131405,
+  "tok_per_sec": 114150.907,
+  "ms_per_token": 0.00876033333,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? What you like to eat? Maybe a bit. My family is in a different state. I love to eat cheetos because I know your so in the time you enjoy the east division I will be the. I'm sure i'm a really nice. What is your current job. What kind of a dog. Are you an. And you can think that at first! What is for a living as a. I have you. What is your hobby for the I like to play soccer! So I like talking with a lot. What about the, and it is a job and. I am fine, thank you have any in the. Have no. You like the old! What kind of music? You write?. I like to be in that I was just have to get them. I hope you have a brother I had to my. It is a long time. What kind of work do you do? Is so cool! I do not know. Do you do for a living. I love to read, play with my life, but I am a big fan I do you have? Are you a good cook for a I have it was, have it is. My name is the. Do you ever been?. It, I am here. I have to travel a good day!! I have you seen it. I love music and I have a favorite?..?, and are you do for a. Do you think she would like a very interesting. I mean, but I love them all the time but the way to go to at least a I work with you on. I am not like fun. I'm a big believer?. I always in the past. It's so. I do you do? Is it a big fan of mortal to do in a time, too. Too! I do not know. What kind of music do you like to sing? I like to make? You like the art, you get the time. That sounds like a great plan. I love to have a cat, I have to be a handful but I love to cook. Have you had. What kind? They are the best. Do you like to do? Any of my dog would like it all the time, I am loving the ability to do it. Just really enjoy the way, I do. I have no, I like is the same place? What is your. You should have to see it?!? I am."
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": true,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic256.bare",
+  "prompt": "hello",
+  "repeats": 1,
+  "tokens_per_repeat": 100,
+  "total_tokens": 100,
+  "seconds": 0.0221974,
+  "tok_per_sec": 4505.03212,
+  "ms_per_token": 0.221974,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? I'm an ai assistant. I have only the. My job is a good one. Italian chicken dishes are the kids, so you are welcome. You should, it is. But i'm trying. I don't have a particular favorite. I have not had that happen? Do. It was but not the most important to the west. My girlfriend. So many! You like dogs. I love it. I also enjoy taking in my younger but not with a can do to help"
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_dialog\\model-k8-semantic256.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.3066918,
+  "tok_per_sec": 4890.90351,
+  "ms_per_token": 0.2044612,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? I'm an ai assistant. I have two cats?, and have a job on the beach. I love my job and I don't have any tattoos. My husband is a good job, but I am not sure yet. Maybe some type of engineering. And a great idea! What kind of work do you do? I do not know my age... What do in your spare time? I like talking with you... That was a little, but the best for a while but I love them. It is my passion? Lol, my brother to me! I love watching movies?... What do you think of a kind of. I love the beach. I like talking with you. I am an ai assistant. I am fine, thank you. I love to read, play golf? It's so hard to do on a cruise to there? At the moment... Do you do for a living? I am an ai assistant. I love to camp........ More of a creature of interest than a good time to get a cat. I like the red. Do you have a favorite? I'm a vegan! What kind of movies are you into? I am an ai assistant. I love to play with my friends. I like talking with you. You are you from?, but I am fine, thank you. Do to do in your world. I used to live with you. As well. Have you ever had a good idea, i'm a bit of it, and I am an ai assistant. That's awesome, what kind of music do you do for a job? I love it. I wish that is a lot to get a cat! I love working in the woods and just enjoying them the best to be a vet though. Did you like it? The kids more fun to drive. I have never been to europe. Have you been to any of them I did. Do you have any siblings? I have a golden retriever, but it's not for me to have time to do. Do you have a bachelor's degree in my top, and the world. I can help you. I think it is, I have been playing in that. That is a lot of fun with it? I like the cooking so I understand that. So I love it. What is your favorite type of food do the to do? I love the job but I am a bit of a temper and i'm"
+}

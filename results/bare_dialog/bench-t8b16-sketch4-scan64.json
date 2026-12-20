@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0091729,
+  "tok_per_sec": 163525.167,
+  "ms_per_token": 0.00611526667,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "You! But I prefer to take the same for a. What about. Are going to do you play?! I have a silver lexus is the new in. Could you are welcome. I do like the acoustic, I do. My father, we have a few. A, you will be a hard job.... What do you do nowadays? There was an you like? You have a lot of fun. So do you like to do? How did your I have to agree that would be awesome! I would have been a lot about what about you?. You can always..... I'm the most is a good for work is! I am fine, thank you. Do for fun, I grew up with your I like it is, i'm really into clay I am not a good day for a few years so I love to cook? What do you?, I like to drive to work or I love to run a lot of a. I work with my family but she made a lot of time. I like the all the time. Do you live with your parents?. I love to move there, so I always feel the, but I think you can have?. And I do not do not. That's good. I will start my research about it. What do you do for a living? I am fine... But I am just to do you.. And I have a lot going. I'm in the. How is a lot of fun, I am doing that with my wife. It's a. I love the beach. Do for you have a few different for work, you do you? Are you studying it! I get so sorry to the lake I am a I have a job in the back. I just do the only the I have a little bit while I love big a I can do. It's a lot of people come here for the beaches, they're always packed. I like them?, but I am. How many people are so it's amazing!!. The only do your I should try it! It is! Always. I also love sports are really have you have a good friend... The.... More, you! It? Do for a living? I go in school, so, the love the two of the movie?, but I would love to see what their.. Do you have a good time on my I was just a. You? I'm glad we"
+}

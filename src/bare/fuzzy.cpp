@@ -14,6 +14,27 @@ namespace bare {
 
 namespace {
 
+// 64 bits spread over all sixteen words: a cheap prefilter for bucket scans.
+inline int popcount64(uint64_t x) noexcept {
+#if defined(_MSC_VER)
+    return static_cast<int>(__popcnt64(x));
+#else
+    return __builtin_popcountll(x);
+#endif
+}
+
+inline uint64_t sketch64(const HV& v) noexcept {
+    uint64_t s = 0;
+    int b = 0;
+    for (int w = 0; w < kWords; ++w) {
+        const uint64_t word = v.w[w];
+        for (int j = 0; j < 64; j += 16) {
+            s |= ((word >> j) & 1ULL) << b++;
+        }
+    }
+    return s;
+}
+
 inline bool hitBetter(const FuzzyHit& a, const FuzzyHit& b) noexcept {
     if (a.dist != b.dist) return a.dist < b.dist;
     return a.cell < b.cell;
@@ -197,15 +218,27 @@ void FuzzyMemory::rebuildCsr() {
     }
     for (size_t i = 1; i <= bucketCount; ++i) bucketStart_[i] += bucketStart_[i - 1];
     bucketCells_.resize(static_cast<size_t>(tables_) * size_);
+    if (sketchTop_ > 0) bucketSketch_.resize(bucketCells_.size());
+    else bucketSketch_.clear();
     std::vector<uint32_t> pos(bucketStart_.begin(), bucketStart_.end() - 1);
     for (size_t c = 0; c < size_; ++c) {
+        const uint64_t sk = sketchTop_ > 0 ? sketch64(keyVecs_[c]) : 0;
         for (int t = 0; t < tables_; ++t) {
             const int k = extractKey(keyVecs_[c], t);
             const size_t b = static_cast<size_t>(t) * keyCount_ + k;
-            bucketCells_[pos[b]++] = static_cast<uint32_t>(c);
+            const uint32_t at = pos[b]++;
+            bucketCells_[at] = static_cast<uint32_t>(c);
+            if (sketchTop_ > 0) bucketSketch_[at] = sk;
         }
     }
     csrDirty_ = false;
+}
+
+void FuzzyMemory::setSketchTop(int perTable) noexcept {
+    const int clamped = std::max(0, std::min(perTable, 64));
+    if (clamped == sketchTop_) return;
+    sketchTop_ = clamped;
+    csrDirty_ = true;
 }
 
 bool FuzzyMemory::findExactCell(const HV& ctx, uint16_t target, int& cell) {
@@ -312,28 +345,95 @@ void FuzzyMemory::queryImpl(const HV& ctx, int topM, std::vector<FuzzyHit>& out,
         } else {
             for (int t = 0; t < tables_; ++t) keys[t] = extractKey(ctx, t);
         }
-        for (int t = 0; t < tables_; ++t) {
-            const int key = keys[t];
-            const size_t base = static_cast<size_t>(t) * keyCount_ + key;
-            const uint32_t begin = bucketStart_[base];
-            const uint32_t end = bucketStart_[base + 1];
-            for (uint32_t i = begin; i < end; ++i) {
-                const int id = static_cast<int>(bucketCells_[i]);
-                const size_t c = static_cast<size_t>(id);
-                const bool first = markSeen(c);
-                ids[count] = id;
-                count += first ? 1 : 0;
-                // A duplicate rewrites the same free slot, so no branch is
-                // needed on the common path.
+        if (sketchTop_ > 0) {
+            struct SketchHit {
+                uint16_t dist;
+                int32_t id;
+            };
+            const uint64_t querySketch = sketch64(ctx);
+            SketchHit best[64];
+            for (int t = 0; t < tables_; ++t) {
+                if (maxCandidates_ != 0 && count >= maxCandidates_) break;
+                const int key = keys[t];
+                const size_t base = static_cast<size_t>(t) * keyCount_ + key;
+                const uint32_t begin = bucketStart_[base];
+                const uint32_t end = bucketStart_[base + 1];
+                const int perTable = std::min(sketchTop_, 64);
+                int n = 0;
+                uint16_t worstDist = 0xffffu;
+                int worstPos = 0;
+                auto recomputeWorst = [&]() {
+                    worstPos = 0;
+                    worstDist = best[0].dist;
+                    for (int k = 1; k < n; ++k) {
+                        if (best[k].dist > worstDist) {
+                            worstDist = best[k].dist;
+                            worstPos = k;
+                        }
+                    }
+                };
+                uint32_t step = 1;
+                if (sketchScan_ > 0 && end > begin &&
+                    end - begin > static_cast<uint32_t>(sketchScan_)) {
+                    step = (end - begin) / static_cast<uint32_t>(sketchScan_);
+                    if (step < 1) step = 1;
+                }
+                for (uint32_t i = begin; i < end; i += step) {
+                    const uint16_t d = static_cast<uint16_t>(
+                        popcount64(bucketSketch_[i] ^ querySketch));
+                    const int32_t id = static_cast<int32_t>(bucketCells_[i]);
+                    if (n < perTable) {
+                        best[n].dist = d;
+                        best[n].id = id;
+                        ++n;
+                        if (n == perTable) recomputeWorst();
+                    } else if (d < worstDist) {
+                        best[worstPos].dist = d;
+                        best[worstPos].id = id;
+                        recomputeWorst();
+                    }
+                }
+                for (int k = 0; k < n; ++k) {
+                    const int32_t id = best[k].id;
+                    if (markSeen(static_cast<size_t>(id))) {
+                        ids[count++] = id;
+                    }
+                }
+            }
+        } else {
+            for (int t = 0; t < tables_; ++t) {
+                if (maxCandidates_ != 0 && count >= maxCandidates_) break;
+                const int key = keys[t];
+                const size_t base = static_cast<size_t>(t) * keyCount_ + key;
+                const uint32_t begin = bucketStart_[base];
+                const uint32_t end = bucketStart_[base + 1];
+                for (uint32_t i = begin; i < end; ++i) {
+                    if (maxCandidates_ != 0 && count >= maxCandidates_) break;
+                    const int id = static_cast<int>(bucketCells_[i]);
+                    const size_t c = static_cast<size_t>(id);
+                    const bool first = markSeen(c);
+                    ids[count] = id;
+                    count += first ? 1 : 0;
+                    // A duplicate rewrites the same free slot, so no branch is
+                    // needed on the common path.
 #if defined(_MSC_VER) || defined(__i386__) || defined(__x86_64__)
-                const char* p = reinterpret_cast<const char*>(&keyVecs_[c]);
-                _mm_prefetch(p, _MM_HINT_T0);
-                _mm_prefetch(p + 64, _MM_HINT_T0);
+                    const char* p = reinterpret_cast<const char*>(&keyVecs_[c]);
+                    _mm_prefetch(p, _MM_HINT_T0);
+                    _mm_prefetch(p + 64, _MM_HINT_T0);
 #endif
+                }
             }
         }
         lastCandidates_ = count;
         if (count == 0) return;
+#if defined(_MSC_VER) || defined(__i386__) || defined(__x86_64__)
+        for (size_t i = 0; i < count; ++i) {
+            const char* p = reinterpret_cast<const char*>(
+                &keyVecs_[static_cast<size_t>(ids[i])]);
+            _mm_prefetch(p, _MM_HINT_T0);
+            _mm_prefetch(p + 64, _MM_HINT_T0);
+        }
+#endif
         hv::hammingBatch(ctx, keyVecs_.data(), ids, static_cast<int>(count), dists);
         int cutoff = kBits;
         if (count > static_cast<size_t>(topM)) {
@@ -417,7 +517,8 @@ size_t FuzzyMemory::memoryBytes() const noexcept {
            bitPos_.capacity() * sizeof(uint16_t) +
            seenBits_.capacity() * sizeof(uint64_t) +
            bucketStart_.capacity() * sizeof(uint32_t) +
-           bucketCells_.capacity() * sizeof(uint32_t);
+           bucketCells_.capacity() * sizeof(uint32_t) +
+           bucketSketch_.capacity() * sizeof(uint64_t);
 }
 
 size_t FuzzyMemory::indexBytes() const noexcept {
@@ -425,7 +526,8 @@ size_t FuzzyMemory::indexBytes() const noexcept {
            bitPos_.capacity() * sizeof(uint16_t) +
            seenBits_.capacity() * sizeof(uint64_t) +
            bucketStart_.capacity() * sizeof(uint32_t) +
-           bucketCells_.capacity() * sizeof(uint32_t);
+           bucketCells_.capacity() * sizeof(uint32_t) +
+           bucketSketch_.capacity() * sizeof(uint64_t);
 }
 
 bool FuzzyMemory::writeTable(std::ostream& os) const {

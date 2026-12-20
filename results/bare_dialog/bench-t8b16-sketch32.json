@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0241299,
+  "tok_per_sec": 62163.5398,
+  "ms_per_token": 0.0160866,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "You have any pets I just don't have a cat. My husband and a. The world. I am a big fan of the artificial... A lot of friends. My fiance I will be okay, but I do love it. And my kids and I like to go the time to see her. I'm not in a relationship. It's so I would never been. How old is your sweet. I do not eat? That sounds cool, I like the old are a few years. I do not know my age. It is. Do you know the big fan of running for my favorite is your favorite food? Or is it expensive, I think you I do not eat food..... What do you do? I really want to be an author. My dog is graphbot. I love to cook. She does is the best!! I love to travel. I have been to different countries. Have you? How many do you do for a living? I like to go to college. Do you have any pets? I like to read books. I have a very true. I love to go to the movies, I don't have to deal with that conflict.. A little too, but love to be able to do a well! I love to make your own food. Where do you have a favorite food too. I like the thing is you have to be really into?. Of the cold, the best.: d: they have a lot of time to read? Was a good time. And you are welcome. You can come over any. I know, you are doing. There is that? Have any pets. I have always. Do you think? Like to do on the weekends? What do you like to do for fun? I live in a long time. Where I am, but I don't know how much. I just like the taste of. What do you do for fun? I'm into that you are very cool, I am here. Do you like to go to my school, i'm not really like I like to work at a no. I live in florida. I really love a much. I have a lot of my non perishable... Do you go! My parents did you spend time with your kids, but my family and my brother who thinks so I know chess, football, and video games. Is! I do! I have a dog!?..... I'm so.. I had"
+}

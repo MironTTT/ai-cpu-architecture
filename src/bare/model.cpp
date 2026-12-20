@@ -86,7 +86,7 @@ void selectBestSoft(SoftCandidate* data, size_t n, size_t keep) noexcept {
 }
 
 int sampleSoftCandidates(const std::vector<SoftCandidate>& sortedCandidates, double temperature,
-                         std::mt19937_64& rng) {
+                         bool softmaxSampling, std::mt19937_64& rng) {
     if (sortedCandidates.empty()) return -1;
     if (temperature <= 1e-9) return static_cast<int>(sortedCandidates.front().target);
     double total = 0.0;
@@ -99,9 +99,12 @@ int sampleSoftCandidates(const std::vector<SoftCandidate>& sortedCandidates, dou
         weights = heapWeights.data();
     }
     const double exponent = 1.0 / temperature;
+    const double maxScore = sortedCandidates.front().score;
     for (size_t i = 0; i < n; ++i) {
         const double base = std::max(sortedCandidates[i].score, 1e-300);
-        const double w = std::pow(base, exponent);
+        const double w = softmaxSampling
+                             ? std::exp((base - maxScore) / temperature)
+                             : std::pow(base, exponent);
         weights[i] = w;
         total += w;
     }
@@ -259,12 +262,16 @@ bool BareModel::init(const Vocabulary& vocab, const ModelOptions& options,
         codebookTables_ = options.codebookTables;
         codebookKeyBits_ = options.codebookKeyBits;
         charN_ = options.charN;
+        embeddingsPath_ = options.embeddingsPath;
+        resonanceIterations_ = std::max(1, std::min(options.resonanceIterations, 8));
+        resonanceWeight_ = std::max(0.0, options.resonanceWeight);
+        softmaxSampling_ = options.softmaxSampling;
 
         bool ok = false;
         finalizeContextOptions(error, ok);
         if (!ok) return false;
 
-        buildCodebook(vocab_);
+        if (!buildCodebook(vocab_, error)) return false;
         buildRoleCodebook();
         index_.build(codebook_, hv::mix64(seed_ ^ 0x9e3779b97f4a7c15ULL),
                      codebookTables_, codebookKeyBits_);
@@ -292,6 +299,11 @@ bool BareModel::init(const Vocabulary& vocab, const ModelOptions& options,
         scoreCounter_ = 0;
         scoreTouched_.clear();
         scoreTouched_.reserve(512);
+        resonanceScore_.assign(n, 0);
+        resonanceStamp_.assign(n, 0);
+        resonanceTouched_.clear();
+        resonanceBits_.assign(static_cast<size_t>(kBits), 0);
+        resonanceTokens_.clear();
         fuzzyHits_.clear();
         fuzzyInserted_ = 0;
         fuzzyReinforced_ = 0;
@@ -304,13 +316,64 @@ bool BareModel::init(const Vocabulary& vocab, const ModelOptions& options,
     return true;
 }
 
-void BareModel::buildCodebook(const Vocabulary& vocab) {
+bool BareModel::readSemanticCodebook(const std::string& path, std::string& error) {
+    std::ifstream is(path, std::ios::binary);
+    if (!is) {
+        error = "cannot open semantic codebook: " + path;
+        return false;
+    }
+    char magic[8];
+    is.read(magic, sizeof(magic));
+    static const char kHvMagic[8] = {'B', 'A', 'R', 'E', 'H', 'V', '0', '1'};
+    if (!is || std::memcmp(magic, kHvMagic, sizeof(magic)) != 0) {
+        error = "not a BARE semantic codebook: " + path;
+        return false;
+    }
+    uint32_t version = 0, n = 0, bits = 0, dim = 0;
+    if (!readPod(is, version) || !readPod(is, n) || !readPod(is, bits) || !readPod(is, dim)) {
+        error = "truncated semantic codebook header: " + path;
+        return false;
+    }
+    if (version != 1 || bits != static_cast<uint32_t>(kBits)) {
+        error = "unsupported semantic codebook geometry: " + path;
+        return false;
+    }
+    if (n != vocab_.words.size()) {
+        error = "semantic codebook vocab size does not match vocabulary";
+        return false;
+    }
+    codebook_.resize(n);
+    is.read(reinterpret_cast<char*>(codebook_.data()),
+            static_cast<std::streamsize>(static_cast<size_t>(n) * sizeof(HV)));
+    if (!is) {
+        error = "truncated semantic codebook data: " + path;
+        return false;
+    }
+    if (!is.eof()) {
+        // The exporter writes exactly n hypervectors; trailing bytes mean a bad file.
+        char extra = 0;
+        if (is.read(&extra, 1)) {
+            error = "semantic codebook has trailing bytes: " + path;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool BareModel::buildCodebook(const Vocabulary& vocab, std::string& error) {
+    if (codebookKind_ == CodebookKind::Semantic) {
+        if (embeddingsPath_.empty()) {
+            error = "--embeddings FILE is required for --codebook semantic";
+            return false;
+        }
+        return readSemanticCodebook(embeddingsPath_, error);
+    }
     codebook_.assign(vocab.words.size(), HV{});
     if (codebookKind_ == CodebookKind::Word) {
         for (size_t id = 0; id < codebook_.size(); ++id) {
             hv::makeConcept(codebook_[id], seed_, static_cast<uint32_t>(id));
         }
-        return;
+        return true;
     }
     std::unordered_map<std::string, HV> cache;
     std::vector<uint16_t> sums(static_cast<size_t>(kBits), 0);
@@ -348,6 +411,7 @@ void BareModel::buildCodebook(const Vocabulary& vocab) {
             }
         }
     }
+    return true;
 }
 
 void BareModel::buildRoleCodebook() {
@@ -368,6 +432,57 @@ void BareModel::buildRoleCodebook() {
                 hv::rotateLeft(codebook_[id], shift, dst[id]);
             }
         }
+    }
+}
+
+void BareModel::addResonanceScores(const HV& ctx, uint32_t scoreCounter) {
+    resonanceTouched_.clear();
+    if (resonanceIterations_ <= 1 || fuzzyHits_.empty() || codebook_.empty()) return;
+    std::fill(resonanceBits_.begin(), resonanceBits_.end(), 0);
+    uint64_t totalWeight = 0;
+    HV link;
+    HV plain;
+    for (const FuzzyHit& h : fuzzyHits_) {
+        if (h.target >= codebook_.size() || h.cell < 0) continue;
+        hv::xorInto(link, fuzzy_.cellKey(h.cell), codebook_[h.target]);
+        hv::xorInto(plain, link, ctx);
+        uint32_t weight = std::max<uint32_t>(1u, std::min<uint32_t>(h.count, 4096u));
+        for (int b = 0; b < kBits; ++b) {
+            if ((plain.w[b >> 6] >> (b & 63)) & 1ULL) {
+                resonanceBits_[static_cast<size_t>(b)] += weight;
+            }
+        }
+        totalWeight += weight;
+    }
+    if (totalWeight == 0) return;
+    HV readout;
+    hv::zero(readout);
+    const uint64_t half = totalWeight / 2;
+    for (int b = 0; b < kBits; ++b) {
+        if (resonanceBits_[static_cast<size_t>(b)] > half) {
+            readout.w[b >> 6] |= 1ULL << (b & 63);
+        }
+    }
+    for (int iter = 0; iter < resonanceIterations_; ++iter) {
+        const HashCodebook::Result res = index_.search(readout);
+        if (res.id < 0) break;
+        const double decay = std::exp(-beta_ * static_cast<double>(res.dist));
+        const double scaled = resonanceWeight_ * decay * 16777216.0 /
+                              static_cast<double>(iter + 1);
+        const uint32_t contribution = static_cast<uint32_t>(scaled + 0.5);
+        const uint16_t id = static_cast<uint16_t>(res.id);
+        if (resonanceStamp_[id] != scoreCounter) {
+            resonanceStamp_[id] = scoreCounter;
+            resonanceScore_[id] = 0;
+            resonanceTouched_.push_back(id);
+        }
+        resonanceScore_[id] += contribution;
+        hv::xorInto(readout, readout, codebook_[id]);
+        bool any = false;
+        for (int w = 0; w < kWords; ++w) {
+            if (readout.w[w] != 0) { any = true; break; }
+        }
+        if (!any) break;
     }
 }
 
@@ -576,6 +691,7 @@ void BareModel::querySoft(const HV& ctx, std::vector<SoftCandidate>& out) {
         support_[t] += static_cast<uint32_t>(h.count);
         if (h.dist < nearest_[t]) nearest_[t] = h.dist;
     }
+    addResonanceScores(ctx, scoreCounter_);
     const int nPrior = std::min<int>(priorTop_, static_cast<int>(unigramOrder_.size()));
     for (int i = 0; i < nPrior; ++i) {
         const uint16_t t = unigramOrder_[static_cast<size_t>(i)];
@@ -587,6 +703,17 @@ void BareModel::querySoft(const HV& ctx, std::vector<SoftCandidate>& out) {
             nearest_[t] = kBits;
             scoreTouched_.push_back(t);
         }
+    }
+    for (uint16_t t : resonanceTouched_) {
+        if (t >= score_.size()) continue;
+        if (scoreStamp_[t] != scoreCounter_) {
+            scoreStamp_[t] = scoreCounter_;
+            score_[t] = 0;
+            support_[t] = 0;
+            nearest_[t] = kBits;
+            scoreTouched_.push_back(t);
+        }
+        score_[t] += resonanceScore_[t];
     }
     out.reserve(scoreTouched_.size());
     for (uint16_t t : scoreTouched_) {
@@ -682,6 +809,26 @@ const std::vector<uint16_t>& BareModel::unigramOrder() {
     return unigramOrder_;
 }
 
+void BareModel::setResonance(int iterations, double weight) {
+    resonanceIterations_ = std::max(1, std::min(iterations, 8));
+    resonanceWeight_ = std::max(0.0, weight);
+}
+
+void BareModel::setScoring(double beta, double priorScale, int priorTop, int topM) {
+    beta_ = std::max(0.0, beta);
+    priorScale_ = std::max(0.0, priorScale);
+    priorTop_ = std::max(0, priorTop);
+    topM_ = std::max(1, std::min(topM, 256));
+    if (!expTable_.empty()) {
+        for (int d = 0; d <= kBits; ++d) {
+            const double v = std::exp(-beta_ * static_cast<double>(d)) * 16777216.0;
+            expTable_[static_cast<size_t>(d)] = static_cast<uint32_t>(v + 0.5);
+        }
+    }
+    unigramReady_ = false;
+    ensureUnigramOrder();
+}
+
 std::vector<uint16_t> BareModel::encodeText(const std::string& text) const {
     std::vector<uint16_t> ids;
     for (const std::string& token : tokenize(text)) ids.push_back(vocab_.id(token));
@@ -733,6 +880,7 @@ Generation BareModel::generate(const std::vector<uint16_t>& promptIds, int maxTo
                 support_[t] += static_cast<uint32_t>(h.count);
                 if (h.dist < nearest_[t]) nearest_[t] = h.dist;
             }
+            addResonanceScores(ctx, scoreCounter_);
             const int nPrior = std::min<int>(priorTop_,
                                              static_cast<int>(unigramOrder_.size()));
             for (int i = 0; i < nPrior; ++i) {
@@ -745,6 +893,17 @@ Generation BareModel::generate(const std::vector<uint16_t>& promptIds, int maxTo
                     nearest_[t] = kBits;
                     scoreTouched_.push_back(t);
                 }
+            }
+            for (uint16_t t : resonanceTouched_) {
+                if (t >= score_.size()) continue;
+                if (scoreStamp_[t] != scoreCounter_) {
+                    scoreStamp_[t] = scoreCounter_;
+                    score_[t] = 0;
+                    support_[t] = 0;
+                    nearest_[t] = kBits;
+                    scoreTouched_.push_back(t);
+                }
+                score_[t] += resonanceScore_[t];
             }
             chosen.clear();
             if (topK <= 32) {
@@ -807,7 +966,7 @@ Generation BareModel::generate(const std::vector<uint16_t>& promptIds, int maxTo
                 }
             }
             if (chosen.empty()) break;
-            next = sampleSoftCandidates(chosen, temperature, rng);
+            next = sampleSoftCandidates(chosen, temperature, softmaxSampling_, rng);
         } else {
             raw.clear();
             memory_.query(ctx, raw);
@@ -849,7 +1008,7 @@ Generation BareModel::generate(const std::vector<uint16_t>& promptIds, int maxTo
 
 bool BareModel::writeHeader(std::ostream& os) const {
     if (!writePod(os, kMagic)) return false;
-    const uint32_t version = 2;
+    const uint32_t version = 3;
     const uint32_t win = static_cast<uint32_t>(window_);
     const uint32_t maxDist = static_cast<uint32_t>(maxDist_);
     const uint32_t shardCount = fuzzyMode_ ? 0u : static_cast<uint32_t>(memory_.shards());
@@ -881,6 +1040,11 @@ bool BareModel::writeHeader(std::ostream& os) const {
     for (uint16_t w : weights_) {
         if (!writePod(os, w)) return false;
     }
+    if (!writePod(os, static_cast<uint32_t>(resonanceIterations_)) ||
+        !writePod(os, resonanceWeight_) ||
+        !writePod(os, static_cast<uint32_t>(softmaxSampling_ ? 1u : 0u))) {
+        return false;
+    }
     return os.good();
 }
 
@@ -896,10 +1060,11 @@ bool BareModel::readHeader(std::istream& is, std::string& error) {
         error = "truncated BARE header";
         return false;
     }
-    if (version != 1 && version != 2) {
+    if (version != 1 && version != 2 && version != 3) {
         error = "unsupported BARE model version";
         return false;
     }
+    fileVersion_ = version;
     if (!readPod(is, seed_)) {
         error = "truncated BARE header";
         return false;
@@ -940,6 +1105,9 @@ bool BareModel::readHeader(std::istream& is, std::string& error) {
         beta_ = 0.02;
         priorScale_ = 0.01;
         priorTop_ = 16;
+        resonanceIterations_ = 1;
+        resonanceWeight_ = 0.35;
+        softmaxSampling_ = false;
         bool ok = false;
         finalizeContextOptions(error, ok);
         if (!ok) return false;
@@ -969,7 +1137,8 @@ bool BareModel::readHeader(std::istream& is, std::string& error) {
         return false;
     }
     if (contextMode > static_cast<uint32_t>(ContextMode::Xor) ||
-        codebookKind > static_cast<uint32_t>(CodebookKind::Char) ||
+        codebookKind > static_cast<uint32_t>(CodebookKind::Semantic) ||
+        (version < 3 && codebookKind == static_cast<uint32_t>(CodebookKind::Semantic)) ||
         contextWindow < 1 || contextWindow > win || memoryMode > 1 ||
         codebookTables < 1 || codebookTables > 64 || codebookKeyBits < 1 ||
         codebookKeyBits > 16 || charN < 1 || charN > 8 || lshTables < 1 ||
@@ -1004,6 +1173,25 @@ bool BareModel::readHeader(std::istream& is, std::string& error) {
             error = "truncated BARE weights";
             return false;
         }
+    }
+    resonanceIterations_ = 1;
+    resonanceWeight_ = 0.35;
+    softmaxSampling_ = false;
+    if (version >= 3) {
+        uint32_t resonance = 0;
+        uint32_t softmax = 0;
+        if (!readPod(is, resonance) || !readPod(is, resonanceWeight_) ||
+            !readPod(is, softmax)) {
+            error = "truncated BARE version 3 fields";
+            return false;
+        }
+        if (resonance < 1 || resonance > 8 || softmax > 1 ||
+            !(resonanceWeight_ >= 0.0)) {
+            error = "invalid BARE resonance fields";
+            return false;
+        }
+        resonanceIterations_ = static_cast<int>(resonance);
+        softmaxSampling_ = (softmax == 1);
     }
     bool ok = false;
     finalizeContextOptions(error, ok);
@@ -1049,6 +1237,18 @@ bool BareModel::save(const std::string& path, std::string& error) const {
         os.write(word.data(), static_cast<std::streamsize>(len));
         if (!os) {
             error = "failed to write vocabulary";
+            return false;
+        }
+    }
+    if (codebookKind_ == CodebookKind::Semantic) {
+        if (!writePod(os, static_cast<uint64_t>(codebook_.size()))) {
+            error = "failed to write semantic codebook size";
+            return false;
+        }
+        os.write(reinterpret_cast<const char*>(codebook_.data()),
+                 static_cast<std::streamsize>(codebook_.size() * sizeof(HV)));
+        if (!os) {
+            error = "failed to write semantic codebook";
             return false;
         }
     }
@@ -1098,7 +1298,23 @@ bool BareModel::load(const std::string& path, std::string& error) {
             error = "invalid BARE vocabulary";
             return false;
         }
-        buildCodebook(vocab_);
+        if (codebookKind_ == CodebookKind::Semantic) {
+            uint64_t stored = 0;
+            if (fileVersion_ < 3 || !readPod(is, stored) ||
+                stored != static_cast<uint64_t>(vocab_.words.size())) {
+                error = "invalid semantic codebook in model file";
+                return false;
+            }
+            codebook_.resize(static_cast<size_t>(stored));
+            is.read(reinterpret_cast<char*>(codebook_.data()),
+                    static_cast<std::streamsize>(codebook_.size() * sizeof(HV)));
+            if (!is) {
+                error = "truncated semantic codebook in model file";
+                return false;
+            }
+        } else {
+            if (!buildCodebook(vocab_, error)) return false;
+        }
         buildRoleCodebook();
         index_.build(codebook_, hv::mix64(seed_ ^ 0x9e3779b97f4a7c15ULL),
                      codebookTables_, codebookKeyBits_);
@@ -1135,6 +1351,11 @@ bool BareModel::load(const std::string& path, std::string& error) {
         scoreCounter_ = 0;
         scoreTouched_.clear();
         scoreTouched_.reserve(512);
+        resonanceScore_.assign(n, 0);
+        resonanceStamp_.assign(n, 0);
+        resonanceTouched_.clear();
+        resonanceBits_.assign(static_cast<size_t>(kBits), 0);
+        resonanceTokens_.clear();
         fuzzyHits_.clear();
         fuzzyInserted_ = 0;
         fuzzyReinforced_ = 0;

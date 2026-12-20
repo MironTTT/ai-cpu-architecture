@@ -31,7 +31,8 @@ struct Parsed {
 };
 
 bool isBooleanFlag(const std::string& name) {
-    return name == "--no-verify" || name == "--ignore-eos";
+    return name == "--no-verify" || name == "--ignore-eos" || name == "--softmax" ||
+           name == "--no-train-eval";
 }
 
 Parsed parseOptions(const std::vector<std::string>& args, size_t start) {
@@ -107,6 +108,7 @@ ContextMode parseContextMode(const std::string& text) {
 CodebookKind parseCodebookKind(const std::string& text) {
     if (text == "word") return CodebookKind::Word;
     if (text == "char" || text == "subword") return CodebookKind::Char;
+    if (text == "semantic") return CodebookKind::Semantic;
     throw std::runtime_error("invalid --codebook: " + text);
 }
 
@@ -120,7 +122,12 @@ const char* contextModeName(ContextMode mode) {
 }
 
 const char* codebookKindName(CodebookKind kind) {
-    return kind == CodebookKind::Char ? "char" : "word";
+    switch (kind) {
+        case CodebookKind::Word: return "word";
+        case CodebookKind::Char: return "char";
+        case CodebookKind::Semantic: return "semantic";
+    }
+    return "word";
 }
 
 std::vector<uint16_t> parseWeights(const std::string& text) {
@@ -137,6 +144,38 @@ std::vector<uint16_t> parseWeights(const std::string& text) {
         out.push_back(static_cast<uint16_t>(value));
     }
     return out;
+}
+
+void applyRuntimeOverrides(BareModel& model, const Parsed& p) {
+    const int resonance = intValue(p, "--resonance", -1);
+    const double weight = doubleValue(p, "--resonance-weight", -1.0);
+    if (resonance >= 1 || weight >= 0.0) {
+        model.setResonance(resonance >= 1 ? resonance : model.resonanceIterations(),
+                           weight >= 0.0 ? weight : model.resonanceWeight());
+    }
+    if (hasFlag(p, "--softmax")) model.setSoftmaxSampling(true);
+    const double beta = doubleValue(p, "--beta", -1.0);
+    const double prior = doubleValue(p, "--prior", -1.0);
+    const int priorTop = intValue(p, "--prior-top", -1);
+    const int topM = intValue(p, "--top-m", -1);
+    if (beta >= 0.0 || prior >= 0.0 || priorTop >= 0 || topM >= 1) {
+        model.setScoring(beta >= 0.0 ? beta : model.beta(),
+                         prior >= 0.0 ? prior : model.priorScale(),
+                         priorTop >= 0 ? priorTop : model.priorTop(),
+                         topM >= 1 ? topM : model.topM());
+    }
+    const int maxCandidates = intValue(p, "--max-candidates", -1);
+    if (maxCandidates >= 0 && model.fuzzyMode()) {
+        model.fuzzy().setMaxCandidates(static_cast<size_t>(maxCandidates));
+    }
+    const int sketchTop = intValue(p, "--sketch-top", -1);
+    if (sketchTop >= 0 && model.fuzzyMode()) {
+        model.fuzzy().setSketchTop(sketchTop);
+    }
+    const int sketchScan = intValue(p, "--sketch-scan", -1);
+    if (sketchScan >= 0 && model.fuzzyMode()) {
+        model.fuzzy().setSketchScan(sketchScan);
+    }
 }
 
 ModelOptions parseModelOptions(const Parsed& p) {
@@ -168,6 +207,12 @@ ModelOptions parseModelOptions(const Parsed& p) {
     o.codebookTables = intValue(p, "--codebook-tables", defaultCodebookTables);
     o.codebookKeyBits = intValue(p, "--codebook-key-bits", kDefaultCodebookKeyBits);
     o.charN = intValue(p, "--char-n", 3);
+    if (o.codebookKind == CodebookKind::Semantic) {
+        o.embeddingsPath = value(p, "--embeddings", "");
+    }
+    o.resonanceIterations = intValue(p, "--resonance", 1);
+    o.resonanceWeight = doubleValue(p, "--resonance-weight", 0.35);
+    o.softmaxSampling = hasFlag(p, "--softmax");
     return o;
 }
 
@@ -676,7 +721,8 @@ int runTrain(const Parsed& p) {
     const double trainSeconds = secondsSince(trainStart);
     const double updatesPerSec = trainSeconds > 0.0 ? static_cast<double>(stored) / trainSeconds : 0.0;
 
-    EvalMetrics trainMetrics = evaluate(model, train, decodeLimit);
+    EvalMetrics trainMetrics;
+    if (!hasFlag(p, "--no-train-eval")) trainMetrics = evaluate(model, train, decodeLimit);
     EvalMetrics valMetrics;
     if (haveVal) valMetrics = evaluate(model, val, decodeLimit);
 
@@ -720,6 +766,9 @@ int runTrain(const Parsed& p) {
            << "  \"vocab_size\": " << model.vocabSize() << ",\n"
            << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
            << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"resonance_iterations\": " << model.resonanceIterations() << ",\n"
+           << "  \"resonance_weight\": " << model.resonanceWeight() << ",\n"
+           << "  \"softmax_sampling\": " << (model.softmaxSampling() ? "true" : "false") << ",\n"
            << "  \"context_window\": " << model.contextWindow() << ",\n"
            << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"table_mb_requested\": " << options.tableMB << ",\n"
@@ -786,6 +835,7 @@ int runEval(const Parsed& p) {
     BareModel model;
     std::string error;
     if (!model.load(modelPath, error)) throw std::runtime_error("model load failed: " + error);
+    applyRuntimeOverrides(model, p);
     PairSet pairs;
     if (!loadPairs(pairsPath, pairs)) throw std::runtime_error("cannot load pairs: " + pairsPath);
     if (pairs.window != model.window()) throw std::runtime_error("pair window does not match model");
@@ -797,6 +847,9 @@ int runEval(const Parsed& p) {
         os << "{\n  \"kind\": \"bare-eval\",\n  \"backend\": \"" << hv::backendName() << "\",\n"
            << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
            << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"resonance_iterations\": " << model.resonanceIterations() << ",\n"
+           << "  \"resonance_weight\": " << model.resonanceWeight() << ",\n"
+           << "  \"softmax_sampling\": " << (model.softmaxSampling() ? "true" : "false") << ",\n"
            << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"pairs_path\": \"" << jsonEscape(pairsPath) << "\",\n"
@@ -823,6 +876,7 @@ int runGenerate(const Parsed& p) {
     BareModel model;
     std::string error;
     if (!model.load(modelPath, error)) throw std::runtime_error("model load failed: " + error);
+    applyRuntimeOverrides(model, p);
     const std::vector<uint16_t> promptIds = promptToIds(model.vocab(), prompt);
     const auto t0 = Clock::now();
     const Generation gen = model.generate(promptIds, maxTokens, temperature, topK, seed, ignoreEos, verify);
@@ -843,6 +897,9 @@ int runGenerate(const Parsed& p) {
            << "  \"backend\": \"" << hv::backendName() << "\",\n"
            << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
            << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"resonance_iterations\": " << model.resonanceIterations() << ",\n"
+           << "  \"resonance_weight\": " << model.resonanceWeight() << ",\n"
+           << "  \"softmax_sampling\": " << (model.softmaxSampling() ? "true" : "false") << ",\n"
            << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"prompt\": \"" << jsonEscape(prompt) << "\",\n"
@@ -869,6 +926,7 @@ int runProbe(const Parsed& p) {
     BareModel model;
     std::string error;
     if (!model.load(modelPath, error)) throw std::runtime_error("model load failed: " + error);
+    applyRuntimeOverrides(model, p);
     if (ids.size() != static_cast<size_t>(model.window())) {
         throw std::runtime_error("--ids must contain model.window() ids");
     }
@@ -923,6 +981,7 @@ int runBenchGen(const Parsed& p) {
     BareModel model;
     std::string error;
     if (!model.load(modelPath, error)) throw std::runtime_error("model load failed: " + error);
+    applyRuntimeOverrides(model, p);
     const std::vector<uint16_t> promptIds = promptToIds(model.vocab(), prompt);
     (void)model.generate(promptIds, 16, temperature, topK, seed, true, verify);
     const auto t0 = Clock::now();
@@ -949,6 +1008,9 @@ int runBenchGen(const Parsed& p) {
            << "  \"backend\": \"" << hv::backendName() << "\",\n"
            << "  \"context_mode\": \"" << contextModeName(model.contextMode()) << "\",\n"
            << "  \"codebook\": \"" << codebookKindName(model.codebookKind()) << "\",\n"
+           << "  \"resonance_iterations\": " << model.resonanceIterations() << ",\n"
+           << "  \"resonance_weight\": " << model.resonanceWeight() << ",\n"
+           << "  \"softmax_sampling\": " << (model.softmaxSampling() ? "true" : "false") << ",\n"
            << "  \"memory\": \"" << (model.fuzzyMode() ? "fuzzy" : "exact") << "\",\n"
            << "  \"model_path\": \"" << jsonEscape(modelPath) << "\",\n"
            << "  \"prompt\": \"" << jsonEscape(prompt) << "\",\n"
@@ -989,12 +1051,19 @@ void printUsage() {
         << "  bench-gen  [--model FILE] [--prompt TEXT] [--tokens 200] [--repeats 3]\n"
         << "             [--temperature 0.8] [--top-k 5] [--no-verify] [--json FILE]\n"
         << "\n"
-        << "Model options (train):\n"
+        << "Model options (train; selected flags also override eval/generate):\n"
         << "  --context-mode exact|bundle|xor   default exact (bundle = recency-weighted majority)\n"
         << "  --context-window K                tokens in the fuzzy context, default = --window\n"
         << "  --weights w0,w1,...               oldest-first weights for bundle, default [1,...,2,4]\n"
-        << "  --codebook word|char              token vectors; char = character n-gram bundle\n"
+        << "  --codebook word|char|semantic     token vectors; char = character n-gram bundle\n"
         << "  --char-n N                        character n-gram order, default 3\n"
+        << "  --embeddings FILE                 semantic .hv codebook (--codebook semantic)\n"
+        << "  --resonance N                     cleanup/unbind iterations, 1 = single query, max 8\n"
+        << "  --resonance-weight X              resonance score weight, default 0.35\n"
+        << "  --softmax                         sample top-k with softmax over Hamming scores\n"
+        << "  --max-candidates N                cap LSH cells scanned per query, 0 = all\n"
+        << "  --sketch-top N                    keep N nearest 64-bit sketches per LSH table\n"
+        << "  --sketch-scan N                   scan at most N entries per LSH bucket (0 = all)\n"
         << "  --memory auto|exact|fuzzy         auto selects fuzzy when context-mode != exact\n"
         << "  --neighbors N                     sparse updates per pair, default 1 (exact cell only)\n"
         << "  --radius BITS                     maximum partner distance for sparse updates, default 384\n"

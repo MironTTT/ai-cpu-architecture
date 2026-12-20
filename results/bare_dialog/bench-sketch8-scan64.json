@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 300,
+  "total_tokens": 900,
+  "seconds": 0.0134662,
+  "tok_per_sec": 66833.9992,
+  "ms_per_token": 0.0149624444,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? That? Lol. It's been about you, I don't even have a dog named bob, but I think in french his name is graphbot. The art is one of my favorite games? My.. Do you have any pets? I have one cat. Rescued. Its like a good point, but I also love to read, do you have a lot of tv. It was a little difficult to do with me too! I love it there are you? I love to be a special, but I travel to. Do you like them? I have you like it was a while. I like all the time I get to wear! What about you? Do you have? I've never heard of them. Do you have any pets? Or any hobbies you have? I do not know. What do you? To do for fun? I play piano and I love to eat some of the time. I can't believe in the future is a lot about the games as a lot of my friends from the time. I love the roses, I am here. Do you live near the beach? Any other pets? You do for work?... But you are welcome... Do you like to watch the games. The way to get a good one. I don't know. I just got my degree! I'm not sure, the money to you?. My favorite are the most. What about you I like to read. Do. I have heard it is"
+}

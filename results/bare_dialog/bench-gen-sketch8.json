@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 2,
+  "tokens_per_repeat": 200,
+  "total_tokens": 400,
+  "seconds": 0.0097461,
+  "tok_per_sec": 41042.0578,
+  "ms_per_token": 0.02436525,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? And your family? Mine is the name is the one with you? Do you do for fun? I'm a people used to have a good friend. What kind of dog is lily? The best. You? I am here. I am an ai assistant. My father in my free!! I love to read and the. Do you play anything or just for the time. I like to visit other pets. It was a great idea! I'm so much fun, I do not know. I love the food, but I make. You? Do I see, but I am just glad to do it. Have you ever found that you would be nice. I love the ocean. And it doesn't matter much! I would have a dog?. I can understand that. I love playing piano how about I can eat a lot of fun. I don't know about you should give it a shot! Otherwise I will be the. You have any hobbies? I do not"
+}

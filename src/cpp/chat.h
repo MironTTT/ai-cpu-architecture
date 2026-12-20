@@ -11,6 +11,8 @@ struct ChatReport {
     size_t turns = 0;
     size_t tokens = 0;
     size_t unk = 0;
+    size_t bareTokens = 0;
+    size_t graphTokens = 0;
     double seconds = 0.0;
     int exitCode = 0;
 };

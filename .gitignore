@@ -290,3 +290,10 @@ out/
 Thumbs.db
 desktop.ini
 *.log
+
+data/bare_dialog/
+data/bare_k8/
+data/bare/
+*.hv 
+*.npy
+*.bare

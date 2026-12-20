@@ -1,0 +1,18 @@
+{
+  "kind": "bare-fuzzy-latency",
+  "backend": "avx512",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "pairs_path": "data\\bare_dialog\\val_answer_k8.txt",
+  "queries": 500,
+  "repeats": 1,
+  "context_ns": 69,
+  "lsh_query_ns": 59683.8,
+  "soft_query_ns": 61352,
+  "pipeline_ns": 61368.2,
+  "pipeline_tok_per_sec": 16295.0844,
+  "top_m": 32,
+  "lsh_tables": 8,
+  "lsh_key_bits": 16,
+  "mean_lsh_candidates": 2147.966,
+  "last_lsh_candidates": 2695
+}

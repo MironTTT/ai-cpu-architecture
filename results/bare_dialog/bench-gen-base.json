@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 1,
+  "tokens_per_repeat": 100,
+  "total_tokens": 100,
+  "seconds": 0.0171117,
+  "tok_per_sec": 5843.95472,
+  "ms_per_token": 0.171117,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you?. What kind of things do you do? Weights now I work in a pet. I love to bake and I work in marketing. It's the best time! You are welcome. I had to get out to the dog... I enjoy it. The taste in my heart for my wife is graphbot. I am an ai assistant.. I wasn't very athletic, what is your favorite type of food do you like to do? Any favorite color and the people are just"
+}

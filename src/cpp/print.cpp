@@ -259,6 +259,17 @@ void printHelp() {
     opt("--chat", "conversational mode: read user lines from stdin and answer with");
     cont("the int8 stage-10 chat model; stop on <eos>, exit or quit ends the loop");
     opt("--chat-dir DIR", "chat export directory (default results/graphgpt/chat)");
+    opt("--hybrid", "BARE retrieval + Graph-GPT reranking chat");
+    opt("--bare-model FILE", "BARE model used by --hybrid (default results/bare_dialog/model-k8-semantic256.bare)");
+    opt("--bare-threshold X", "BARE confidence share that picks its top-1 (default 0.2)");
+    opt("--bare-top N", "BARE candidates exposed to the reranker (default 16)");
+    opt("--bare-hint X", "weight of the BARE score in the Graph-GPT rerank (default 0)");
+    opt("--bare-top-m N", "soft BARE candidates read per query (default 32)");
+    opt("--bare-max-candidates N", "cap BARE LSH cells scanned per query (0 = all)");
+    opt("--bare-sketch-top N", "keep N 64-bit sketch hits per BARE LSH table (0 = off)");
+    opt("--bare-sketch-scan N", "scan at most N BARE bucket entries per table (0 = all)");
+    opt("--hybrid-eval FILE", "batch answer-token evaluation with --hybrid");
+    opt("--hybrid-out FILE", "write hybrid evaluation JSON");
     opt("--help", "this help");
 }
 

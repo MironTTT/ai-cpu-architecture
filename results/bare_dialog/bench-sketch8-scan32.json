@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 300,
+  "total_tokens": 900,
+  "seconds": 0.0169046,
+  "tok_per_sec": 53239.9465,
+  "ms_per_token": 0.0187828889,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? And your favorite? What do you do for fun when I have a lot. I have a dog and I was and a a lot. The. What is your favorite thing to do at the beach. Love the I do not eat food. It's always nice I like to eat?, i'm a lot of my time of the. The can. We can get some, I am more like to play music for work. Do you like kids, have any kids. I wish I did you see. I'm a bit. It has so it is a work as well but I have a recording studio... What is your job is the man. Have you been a great thing to? I love to eat food. I really love all kinds of music? I love it. How about you? I work for fun? My mom, I am sorry to hear that, does it hurt still? I love to eat food. It is just hard. I am going to the one day and get a lot of my favorite. I'm not sure. I have a little girl of my own so that's how I am sorry to the beach for my. It must be so proud. I think he would be really good, but it, what do you do for a living? I try my best in sales. It can be. I like nice. I don't have any pets because i'm a good. Do you enjoy it? And you can always have a brother is a"
+}

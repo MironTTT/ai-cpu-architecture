@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 2,
+  "tokens_per_repeat": 200,
+  "total_tokens": 400,
+  "seconds": 0.0127389,
+  "tok_per_sec": 31399.8854,
+  "ms_per_token": 0.03184725,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? I have been to the gym and get to make a lot of time to learn to a lot of things do you do for work? What sort of stuff like the beach. What about you? That sounds like a lot of fun. Do you have a favourite cake. You could do some freelance, I am an ai assistant. The hospital I am for me but I don't think I would love to go to italy, I have a lot of time at museums. I think the best.... Do you think she was a great cook I have been trying to also like to go to the most important thing, and I think the name a good to be a lot of cool! I don't have a favorite, I tend to just listen to the radio. I love watching movies. What do you like about hiking. It is my favorite. I like to read books, but I am pretty good. Do you like to travel a lot of work do you eat food"
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0166123,
+  "tok_per_sec": 90294.5408,
+  "ms_per_token": 0.0110748667,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? It? How did you like to travel to go fishing how about you?, I love it. My wife is.. What do you have a dog, but I am here!!! I think I have.. I like to cook. I learned to work with a great time! We are my favorite. It is really tasty. Where have you do?, but I do not eat food.. I am a very long run. And your favorite? I agree. I believe it. What do you like to do on my favorite are. What is that is really nice. A... Do you have? Do for work?! I am an ai assistant. Do you do you play? I have a dog? That's cool. How do you like to do for fun? I would. I do like to think I would not say I have the patience for a little about it was just not a lot! I love it and the I don't have to deal with their show. And I have a good. I am a writer. I am a republican myself. How about you? You, I am a home. My life you? Are the. I want to have a lot of them, it a very long have you had your own. I am a meat, but I do a lot of time to time to. Have you been out for a concert I am fine, thank you!!!! Are you?. You have? I have one dog. I like their unique to be like I! I have a favourite?? Nice to. The best of my. I have been listening I love the beach! Do you know how old are they don't really like the song, I am here.. Lol. Do you collect anything? So much. Do you work in the water? I am hoping for you.. I have been listening to my favorite is graphbot... Lol I was though. It's great you like it? And do you have a favourite book of music? It. I love to fish to be a nurse and love to go to be. What about a good time. I love the walking to you do you like it?. I'm from. You should give it a try to have more, and the hours to it, you have any pets? Pets, but it is a little of a late, I love to go with a. Do you go to other hobbies? I've been a"
+}

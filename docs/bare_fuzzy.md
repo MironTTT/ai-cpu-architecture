@@ -19,7 +19,9 @@ off by default.
 
 The new memory is single-threaded. The exact table remains available for the
 original bigram task and for the locality and thread benchmarks in
-[bare.md](bare.md).
+[bare.md](bare.md). The dialogue extension, with a PMI+SVD semantic codebook,
+multi-step resonance, a large BlendedSkillTalk memory and the Graph-GPT
+reranker, is documented in [bare_dialog.md](bare_dialog.md).
 
 ## What changed
 

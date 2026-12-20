@@ -8,6 +8,7 @@
 
 #include "hv.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <iosfwd>
 #include <memory>
@@ -53,6 +54,13 @@ public:
     size_t memoryBytes() const noexcept;
     size_t indexBytes() const noexcept;
     size_t usedQueryCandidates() const noexcept { return lastCandidates_; }
+    void setMaxCandidates(size_t limit) noexcept { maxCandidates_ = limit; }
+    size_t maxCandidates() const noexcept { return maxCandidates_; }
+    // Per-table 64-bit sketch prefilter. 0 disables it and scans full keys.
+    void setSketchTop(int perTable) noexcept;
+    int sketchTop() const noexcept { return sketchTop_; }
+    void setSketchScan(int perTable) noexcept { sketchScan_ = std::max(0, perTable); }
+    int sketchScan() const noexcept { return sketchScan_; }
     const HV& cellKey(int cell) const noexcept { return keyVecs_[static_cast<size_t>(cell)]; }
 
     bool writeTable(std::ostream& os) const;
@@ -94,8 +102,12 @@ private:
     // linked head_/next_ index stays available for sparse update queries.
     std::vector<uint32_t> bucketStart_;
     std::vector<uint32_t> bucketCells_;
+    std::vector<uint64_t> bucketSketch_;
     bool csrDirty_ = true;
     size_t lastCandidates_ = 0;
+    size_t maxCandidates_ = 0;   // 0 = scan every bucket; >0 caps LSH probe work
+    int sketchTop_ = 0;          // 0 = full Hamming on every bucket cell
+    int sketchScan_ = 0;         // 0 = scan every bucket entry, >0 = strided cap
     std::vector<FuzzyHit> scratch_;
     std::vector<FuzzyHit> updateHits_;
     std::unique_ptr<int32_t[]> candidateIds_;

@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0112125,
+  "tok_per_sec": 133779.264,
+  "ms_per_token": 0.007475,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you are welcome. It is. It's been good? To I. They are you? To try new things. Do you enjoy it is and how old are a, it is a process that you do you like to read the I do not like to get away I I don't have to look into that. I need an energy boost myself! You and some good! You and it. My favorite color is blue. I'm an, and my I.. The kids?.. What kind of movies do you like? I love comedies. Me it was really expensive,., that's a great place to visit. I think it is important but., I always do you enjoy that I like. I am here. I like pretty much all. Do you have? And it's. I have two sisters, to get the I. I love the quiet and it was a total, I love the cool. I used to wear a great story of a rock fan of I love to go at my to get to see the best.. Yeah, I think that the best I used to be a bit of it!, but it's just the, what else do it.. It was a th century, I am so you! That's very kind of you to take them in. Did you get them from a rescue? You that sounds like a nice, is very good to., but i'm kind of.., I can help as well if it is as I like to travel at. I love to go with the public, like to go to the lake, or go from. But the, it does I am. Do you think the rest is an. Do they teach in the world each you have a nice day. It's my first thought of my family can, I have been trying to new york city? Like an. It a big I also love it, and you. I love it. Lol, well, and I am so mad. I moved to be a computer. It was a. It! That. You do you have any other favorite shows you like to be a I have been in.,... I like to make fresh you how about you?, so to also, maybe we do you, the. My.. I am more like I love hiking, I have been once. It. I'm the. Do you do like the beach?. I would, and the same as a, but my. They seem"
+}

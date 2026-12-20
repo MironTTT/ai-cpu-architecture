@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 300,
+  "total_tokens": 900,
+  "seconds": 0.0145943,
+  "tok_per_sec": 61667.9114,
+  "ms_per_token": 0.0162158889,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "How are you? And your family? Mine is the first to my., it is! Makes me wonder how to you like to travel?, it would have to work my family. I just wish I had a place to live in a way to go. It was the only one to visit the I want to try to get a slice beforehand, so what is the same for the time. I live on a lot. You? I love the sounds fun. Do you have a favorite type of music do you like? I love the lord of an old are you have to do with your free time? I love to travel, my favorite are a. My favorite thing to do with your kids? Lol! And I don't have any kids. I love the beach........... It's such a good time. You are right! What kind of work do you do? I do consulting work in the food supply around the best but I love to go to my happy and a lot of people are loyal you think it is. I love the names? What is your favorite thing to eat. The other to the movies? I've only for my work you get a few of. I like talking with you. Enjoy it. I like to read, but I don't really have a dog. What are your favorite food?, I know chess, football, and video games. It sounds like the way! So. What did you do on your spare"
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "prompt": "hello",
+  "repeats": 2,
+  "tokens_per_repeat": 200,
+  "total_tokens": 400,
+  "seconds": 0.0270854,
+  "tok_per_sec": 14768.1038,
+  "ms_per_token": 0.0677135,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "You have any pets I like to go to my favorite band? The music, I like music. Do you have any hobbies? I love video games. I don't even know who you. I love it. My dog is a really, and it's not a fan. I like all. But it would be like a real plan. I love to read. How old is she a child, you should get. The pay is good for you! I like it. You know? I love to go to the mountains on vacation? I am so sorry.. Do you have a lot of time with my girlfriend is to just a little at a hotel nearby?. The strings you have any other pets? Are some of the most. I love to watch a good one! Do you have any other hobbies? I know chess, thank I am a football. I have a good time! I don't have any kids. I don't like bad. It was the last time? Is your new york"
+}

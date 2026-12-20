@@ -136,6 +136,47 @@ bool parseArgs(int argc, char** argv, Options& opt) {
             if (!takeValue(argc, argv, i, "--chat-dir", "a directory", opt.chatDir)) {
                 return false;
             }
+        } else if (arg == "--hybrid") {
+            opt.hybrid = true;
+        } else if (arg == "--bare-model") {
+            if (!takeValue(argc, argv, i, "--bare-model", "a file path", opt.bareModel)) {
+                return false;
+            }
+        } else if (arg == "--bare-threshold") {
+            if (!takeNumber(argc, argv, i, "--bare-threshold", opt.bareThreshold)) return false;
+            opt.bareThreshold = std::max(0.0, std::min(1.0, opt.bareThreshold));
+        } else if (arg == "--bare-top") {
+            int v = 0;
+            if (!takeInt(argc, argv, i, "--bare-top", v) || v < 1) return false;
+            opt.bareTop = std::min(v, 64);
+        } else if (arg == "--bare-hint") {
+            if (!takeNumber(argc, argv, i, "--bare-hint", opt.bareHint)) return false;
+            opt.bareHint = std::max(0.0, opt.bareHint);
+        } else if (arg == "--bare-max-candidates") {
+            int v = 0;
+            if (!takeInt(argc, argv, i, "--bare-max-candidates", v) || v < 0) return false;
+            opt.bareMaxCandidates = v;
+        } else if (arg == "--bare-sketch-top") {
+            int v = 0;
+            if (!takeInt(argc, argv, i, "--bare-sketch-top", v) || v < 0) return false;
+            opt.bareSketchTop = std::min(v, 64);
+        } else if (arg == "--bare-sketch-scan") {
+            int v = 0;
+            if (!takeInt(argc, argv, i, "--bare-sketch-scan", v) || v < 0) return false;
+            opt.bareSketchScan = v;
+        } else if (arg == "--bare-top-m") {
+            int v = 0;
+            if (!takeInt(argc, argv, i, "--bare-top-m", v) || v < 1) return false;
+            opt.bareTopM = std::min(v, 256);
+        } else if (arg == "--hybrid-eval") {
+            if (!takeValue(argc, argv, i, "--hybrid-eval", "a file path", opt.hybridEvalPath)) {
+                return false;
+            }
+            opt.hybrid = true;
+        } else if (arg == "--hybrid-out") {
+            if (!takeValue(argc, argv, i, "--hybrid-out", "a file path", opt.hybridOut)) {
+                return false;
+            }
         } else {
             console::error("unknown option: " + arg + " (see --help)");
             return false;
@@ -171,7 +212,7 @@ int main(int argc, char** argv) {
         if (opt.repeatPenalty == 1.12) opt.repeatPenalty = 1.15;
     }
 
-    if (opt.chat) {
+    if (opt.chat || opt.hybrid) {
         // Answers can be longer than a story prompt, so chat gets a larger
         // default unless --tokens was given explicitly.
         if (!opt.genTokensSet) opt.genTokens = 48;

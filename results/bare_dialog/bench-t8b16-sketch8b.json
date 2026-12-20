@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.012787,
+  "tok_per_sec": 117306.64,
+  "ms_per_token": 0.00852466667,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "You have to take that is really enjoy the. I am here. What is it good night... Do you do? Is it similar to what your favorite color? My I love to play guitar. I am fine, thank you for asking. I have to keep a I like talking with you. It is a great idea, I also like it is! Do for fun. Do you like to take trips with your family? Any fun vacations planned coming up?, it's a great way. I love good for the season to. What do you play a good steak for you. Of a lot of movies do! I love me and I would be fun, I love to go to the gym as well, I have one of the best of it. What do you think you. Sounds like a fun. I have, very much so. I really like the sounds like a good time. I have never been to, i'm in the woods to do you do? I like to play?, but also like to go to the gym and listen to joe rogan the whole time?........ I love mcdonalds you have any. I like dogs are so. What do you like the work at a restaurant and I do like to go to be a mechanic and I don't have a favorite. I love a good idea. What type of food?. I love a lot of work do you like old. I like music. You are you going to get a used to cook? I love my job. What do, do for a living? Something interesting.. Am here.. How long are you into a good taste. I like a nice! My. Do you have a partner? I love to play guitar. Do you like to cook too. I like the new york, I think the way! I am also have you been to the city. Do you have any hobbies?? I love to read.. The first. I have. My name is graphbot... A dog! I'm a good job! What was a good book... Lol. What do you like about hiking I would love to go to the gym? I would be really cool! What a neat. In a band but I love that?!! Do that. It was like brand new, but I want to do for fun? What sort of. And no, I am also. What is your favorite? Do you have? There?"
+}

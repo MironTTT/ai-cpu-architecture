@@ -1,0 +1,22 @@
+{
+  "kind": "bare-bench-gen",
+  "backend": "avx512",
+  "context_mode": "bundle",
+  "codebook": "semantic",
+  "resonance_iterations": 1,
+  "resonance_weight": 0.35,
+  "softmax_sampling": false,
+  "memory": "fuzzy",
+  "model_path": "E:\\PythonProjects\\ai-cpu-architecture\\results\\bare_dialog\\model-k8-semantic512-t8b16.bare",
+  "prompt": "hello",
+  "repeats": 3,
+  "tokens_per_repeat": 500,
+  "total_tokens": 1500,
+  "seconds": 0.0118546,
+  "tok_per_sec": 126533.16,
+  "ms_per_token": 0.00790306667,
+  "temperature": 0.8,
+  "top_k": 5,
+  "verify_links": true,
+  "sample": "You have to go! I wish I had a good time at home as of.... The good. I like talking with you. I used to love reading as you do you like to do. Do you like to be in the city more? I do you do a good to take pictures? Like the time. I like to read, but, but it. Do you have? There are. Do you have a lot of support to the movies! I would like to get a ford mustang someday? The best way to my dog was. We all love to have you do, I love to go to school but I also like to play the all, but i've never been a new one of those! It was the world. I like that song??. We are the new it out. So what are. What do you like to do for fun? I enjoy swimming. Do you have a favorite?, they are very cool you have a favorite? I really like to do in a staple. Do you like to watch on my favorite are you have to be around the best. I love the outdoors. My dream is.. I have a cat when I can go on the movie I can be that is it about my best. I love to play soccer. I love to go to the gym, I do you like to cook or a lot. I have to work at.. I have a favorite? I like music too or other hobbies to be a lot of my work. I have a little one. I would like to get a dog and a great! I'm trying to start with you are doing a favorite, the love the same as well. Where did the right?. It was the... I like to play on my days... I have a great memory, so I like kids? A great thing. You are you a good for a good. I am so going to watch on a. And the best. I am not sure yet. I am not! What is your favorite thing about that is the variety in the south? The time. But I think my son is that. I like to go to the movies? I like to do that but my parents. It is a great. I am so I love the ocean is it a. It was a little difficult do you enjoy your job? Any of them do for a living? I can play it! I love to travel! I'm not even though"
+}

@@ -25,8 +25,9 @@ enum class ContextMode : uint32_t {
 };
 
 enum class CodebookKind : uint32_t {
-    Word = 0,  // independent deterministic vector per token
-    Char = 1,  // majority bundle of character n-gram vectors
+    Word = 0,       // independent deterministic vector per token
+    Char = 1,       // majority bundle of character n-gram vectors
+    Semantic = 2,   // hypervectors loaded from a SimHash semantic codebook
 };
 
 struct ModelOptions {
@@ -36,6 +37,10 @@ struct ModelOptions {
     int shards = 64;
     ContextMode contextMode = ContextMode::Exact;
     CodebookKind codebookKind = CodebookKind::Word;
+    std::string embeddingsPath;  // semantic-<dim>.hv for --codebook semantic
+    int resonanceIterations = 1; // 1 = single query, 2..3 = cleanup/unbind loop
+    double resonanceWeight = 0.35;
+    bool softmaxSampling = false;
     int contextWindow = 2;
     std::vector<uint16_t> weights;  // oldest first; empty means recency default
     bool fuzzy = false;
@@ -109,6 +114,10 @@ public:
     int codebookTables() const noexcept { return codebookTables_; }
     int codebookKeyBits() const noexcept { return codebookKeyBits_; }
     int charN() const noexcept { return charN_; }
+    const std::string& embeddingsPath() const noexcept { return embeddingsPath_; }
+    int resonanceIterations() const noexcept { return resonanceIterations_; }
+    double resonanceWeight() const noexcept { return resonanceWeight_; }
+    bool softmaxSampling() const noexcept { return softmaxSampling_; }
     uint64_t fuzzyInserted() const noexcept { return fuzzyInserted_; }
     uint64_t fuzzyReinforced() const noexcept { return fuzzyReinforced_; }
     uint64_t fuzzyExactHits() const noexcept { return fuzzyExactHits_; }
@@ -129,13 +138,18 @@ public:
 
     void ensureUnigramOrder();
     const std::vector<uint16_t>& unigramOrder();
+    void setResonance(int iterations, double weight);
+    void setSoftmaxSampling(bool on) noexcept { softmaxSampling_ = on; }
+    void setScoring(double beta, double priorScale, int priorTop, int topM);
 
 private:
     bool writeHeader(std::ostream& os) const;
     bool readHeader(std::istream& is, std::string& error);
-    void buildCodebook(const Vocabulary& vocab);
+    bool buildCodebook(const Vocabulary& vocab, std::string& error);
+    bool readSemanticCodebook(const std::string& path, std::string& error);
     void buildRoleCodebook();
     void finalizeContextOptions(std::string& error, bool& ok);
+    void addResonanceScores(const HV& ctx, uint32_t scoreCounter);
 
     Vocabulary vocab_;
     std::vector<HV> codebook_;
@@ -157,11 +171,17 @@ private:
     static constexpr double kScoreScaleInv = 1.0 / 16777216.0;
     uint32_t scoreCounter_ = 0;
     std::vector<uint16_t> scoreTouched_;
+    std::vector<uint32_t> resonanceScore_;
+    std::vector<uint32_t> resonanceStamp_;
+    std::vector<uint16_t> resonanceTouched_;
+    std::vector<uint32_t> resonanceBits_;
+    std::vector<uint16_t> resonanceTokens_;
 
     int window_ = 2;
     int maxDist_ = kDecodeMaxDist;
     uint64_t seed_ = 0;
     bool unigramReady_ = false;
+    uint32_t fileVersion_ = 3;
 
     bool fuzzyMode_ = false;
     ContextMode contextMode_ = ContextMode::Exact;
@@ -181,6 +201,10 @@ private:
     int codebookTables_ = kDefaultCodebookTables;
     int codebookKeyBits_ = kDefaultCodebookKeyBits;
     int charN_ = 3;
+    std::string embeddingsPath_;
+    int resonanceIterations_ = 1;
+    double resonanceWeight_ = 0.35;
+    bool softmaxSampling_ = false;
     uint64_t fuzzyInserted_ = 0;
     uint64_t fuzzyReinforced_ = 0;
     uint64_t fuzzyExactHits_ = 0;

@@ -54,6 +54,23 @@ measured number.
   516,209 tokens/s with AVX-512 VPOPCNTDQ and BMI2 PEXT dispatch, and the exact
   update loop is 843,419 pairs/s. Details:
   [docs/bare_fuzzy.md](docs/bare_fuzzy.md).
+- BARE dialogue stage: the same 4,819 BlendedSkillTalk dialogues and 11,443-word
+  vocabulary as Graph-GPT, K = 8 to 16, 485,000 live associations. A co-occurrence
+  PMI + truncated-SVD codebook (window 8, rank 512) is binarized to 1024 bits
+  with centered SimHash and loaded as the token codebook. On held-out answer
+  tokens the word codebook reaches 24.17% top-1 / 43.15% top-5, semantic-256
+  24.62% / 43.44%, and semantic-512 24.26% / 43.51%. The stream task reaches
+  25.90% / 45.95% and 47.19% top-5 with top-m 128. The 30%/50% target is not met.
+  The full-memory 16 x 15 query takes about 150 us and the full semantic256
+  bench-gen run reaches 4,891 tokens/s; the 8 x 16 geometry with a 64-bit
+  sketch prefilter runs at 126,533 tokens/s and gives 22.51% / 41.04%. The
+  hybrid `--hybrid` chat returns BARE top-16 candidates and lets the int8
+  Graph-GPT recurrence rerank them below a confidence threshold: held-out
+  top-1/top-5 is 25.76% / 45.64%. On the 10-turn held-out demo token F1 is
+  0.1894 for Graph-GPT, 0.2549 for BARE and 0.2556 for the hybrid, at about
+  1,550, 1,150 and 910 tokens/s. Multi-step resonance was added but did not
+  improve held-out top-k. Details:
+  [docs/bare_dialog.md](docs/bare_dialog.md).
 
 What the numbers mean:
 
@@ -202,6 +219,54 @@ and generated token F1 0.157 on 1,606 held-out turns. Reproduce the data,
 training and checks with **src/python/diffgraph/dialog_cli.py**. Details and
 limitations: [docs/chat_gpt.md](docs/chat_gpt.md).
 
+### BARE dialogue and hybrid chat
+
+The dialogue task and the semantic codebook are built from the Graph-GPT chat
+corpus and vocabulary:
+
+```powershell
+.\.venv\Scripts\python.exe src\python\bare_dialog_prepare.py --window 16
+.\.venv\Scripts\python.exe src\python\bare_semantic.py --window 8 --rank 512 --dims 256,512
+.\src\bare\bare.exe train --vocab data\bare_dialog\vocab.txt `
+    --pairs data\bare_dialog\train_answer_k8.txt `
+    --val data\bare_dialog\val_answer_k8.txt `
+    --model results\bare_dialog\model-k8-semantic256.bare `
+    --json results\bare_dialog\train-k8-semantic256.json `
+    --window 8 --context-mode bundle --context-window 8 `
+    --codebook semantic --embeddings data\bare_dialog\semantic-256.hv `
+    --memory fuzzy --table-mb 128 --shards 64 --seed 42 --decode-limit 0
+.\src\bare\bare.exe eval --model results\bare_dialog\model-k8-semantic256.bare `
+    --pairs data\bare_dialog\val_answer_k8.txt --decode-limit 0
+```
+
+A fast configuration uses 8 LSH tables of 16 bits and the sketch prefilter:
+
+```powershell
+.\src\bare\bare.exe eval --model results\bare_dialog\model-k8-semantic512-t8b16.bare `
+    --pairs data\bare_dialog\val_answer_k8.txt --decode-limit 0 `
+    --top-m 64 --sketch-top 8 --sketch-scan 64
+.\src\bare\bare.exe bench-gen --model results\bare_dialog\model-k8-semantic512-t8b16.bare `
+    --prompt "hello" --tokens 500 --repeats 3 --top-m 64 `
+    --sketch-top 8 --sketch-scan 64
+```
+
+The hybrid chat and its held-out sweep:
+
+```powershell
+.\src\cpp\build.ps1
+.\src\cpp\graph_evolve.exe --hybrid
+.\src\cpp\graph_evolve.exe --hybrid-eval data\bare_dialog\val_eval.txt `
+    --bare-model results\bare_dialog\model-k8-semantic256.bare `
+    --bare-threshold 0.2 --bare-top 16 --bare-top-m 32 `
+    --hybrid-out results\bare_dialog\hybrid-eval-semantic256.json
+.\.venv\Scripts\python.exe src\python\experiments\run_hybrid_demo.py
+```
+
+The complete suite is
+`src/python/experiments/run_bare_dialog.py`; it writes
+**results/bare_dialog/summary.json**. Details:
+[docs/bare_dialog.md](docs/bare_dialog.md).
+
 For `run.ps1`, exit code 0 requires every task at 100% and a successful check
 against the independent C++ implementation.
 
@@ -334,13 +399,23 @@ Build and run the suites:
   `<iostream>`.
 - `src/bare/`: BARE hypervector kernels, sharded table, fuzzy memory, model,
   data loader, benchmarks, CLI, and build script. **fuzzy.h** and **fuzzy.cpp**
-  hold the fuzzy cell store, context LSH index and PEXT key groups;
-  **hv_avx512.cpp** adds the runtime AVX-512 VPOPCNTDQ Hamming kernels.
+  hold the fuzzy cell store, context LSH index, 64-bit sketch prefilter and PEXT
+  key groups; **hv_avx512.cpp** adds the runtime AVX-512 VPOPCNTDQ Hamming
+  kernels. **model.cpp** loads semantic hypervector codebooks, scores
+  resonance iterations and samples softmax top-k.
 - `src/python/bare_prepare.py`: 10k-pair TinyStories task and vocabulary. The
   `--window 8` option creates the wider context task in **data/bare_k8/**.
+- `src/python/bare_dialog_prepare.py`: BlendedSkillTalk answer, stream and
+  full-dialogue tasks for BARE, plus the 10-turn demo rows.
+- `src/python/bare_semantic.py`: PMI + truncated-SVD embeddings and centered
+  SimHash 1024-bit codebooks for the dialogue vocabulary.
 - `src/python/experiments/run_bare.py`: exact BARE benchmark suite and summary.
 - `src/python/experiments/run_bare_fuzzy.py`: fuzzy/VSA benchmark suite and
   **results/bare_fuzzy/summary.json**.
+- `src/python/experiments/run_bare_dialog.py`: dialogue BARE, semantic codebook,
+  fast-index and hybrid suite; writes **results/bare_dialog/summary.json**.
+- `src/python/experiments/run_hybrid_demo.py`: 10-turn Graph-GPT, BARE-only,
+  hybrid and fast-hybrid comparison; writes **results/bare_dialog/demo-hybrid.json**.
 - `src/python/experiments/bare_fuzzy_sweep.py`: LSH geometry sweep and
   **results/bare_fuzzy/geometry.json**.
 - `src/python/experiments/bare_fuzzy_probe.py`,
@@ -368,6 +443,9 @@ Build and run the suites:
   metadata.
 - `data/bare_k8/`: 8-token-window task files, metadata and the independent
   validation sample **val_seed123.txt**.
+- `data/bare_dialog/`: dialogue vocabulary, K-specific answer/stream and
+  full-dialogue task files, **val_eval.txt**, **demo10.jsonl**, semantic
+  codebooks **semantic-256.hv** / **semantic-512.hv** and **semantic-meta.json**.
 - `results/graphs/`: trained graphs plus table specifications for C++.
 - `results/graphs/graphgpt-chat.json`: the chat model exported as a diffgraph.
 - `results/graphgpt/`: 3693×512 codebook, matrices, biases, metrics, demo text.
@@ -382,6 +460,8 @@ Build and run the suites:
   generation, and training results with **summary.json**.
 - `results/bare_fuzzy/`: fuzzy/VSA models, generation, latency, codebook noise,
   independent validation and training results with **summary.json**.
+- `results/bare_dialog/`: dialogue models, semantic fast-index models, evals,
+  speed runs, hybrid sweep and demo results with **summary.json**.
 - `results/ast_navigation/`: parser report, prompts, model responses, compiler checks.
 - `results/code_assistant/`: prompts, responses, patched files, compiler logs, demo results.
 - `results/engine_avx2.json`: main-generator timing and token-parity record.
@@ -427,6 +507,14 @@ affected 2000 of 2000 examples. The fix passes `carry_k` explicitly into column
   (token F1 0.157 on 1,606 validation turns). The fixed demo replies come from
   the synthetic training pairs and do not show open-domain reasoning. The
   vocabulary is 11,443 word-level tokens; unknown input becomes `<unk>`.
+- BARE dialogue misses the requested 30%/50% held-out target: the best single
+  semantic model reaches 24.62% top-1 / 43.44% top-5, and the hybrid reaches
+  25.76% / 45.64%. The best measured top-5 is 47.19% on the stream task. The
+  485,000-cell 16 x 15 semantic256 model runs at 4,891 tokens/s; the 126,533
+  tokens/s fast sketch configuration loses 1 to 3 points of quality.
+  Multi-step resonance did not improve held-out ranking. The hybrid threshold
+  and the 10-turn demo use the same validation set, so those numbers are not a
+  nested holdout estimate.
 
 ## License
 

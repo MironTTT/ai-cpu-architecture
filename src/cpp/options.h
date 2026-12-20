@@ -39,4 +39,17 @@ struct Options {
     // Conversational inference from the int8 chat export.
     bool        chat            = false;
     std::string chatDir         = "results/graphgpt/chat";
+
+    // Hybrid BARE retrieval + Graph-GPT reranking.
+    bool        hybrid          = false;
+    std::string bareModel       = "results/bare_dialog/model-k8-semantic256.bare";
+    double      bareThreshold   = 0.2;
+    int         bareTop         = 16;
+    double      bareHint        = 0.0;
+    int         bareMaxCandidates = 0;
+    int         bareSketchTop   = 0;
+    int         bareSketchScan  = 0;
+    int         bareTopM        = 32;
+    std::string hybridEvalPath;
+    std::string hybridOut;
 };

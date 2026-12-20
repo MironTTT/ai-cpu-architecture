@@ -1,0 +1,43 @@
+======================================================================
+  GRAPH-GPT CHAT (C++) - stage-10 recurrence, CPU int8
+======================================================================
+
+    dir:         results/graphgpt/chat
+    engine:      int8-avx2
+    model:       state 512 × 6 layers, order 1
+    vocab:       11443 tokens
+    weights:     7640 KiB
+    bare:        E:\PythonProjects\ai-cpu-architecture\results\bare_dialog\model-k8-semantic256.bare
+    hybrid:      threshold=0.20 candidates=16 hint=0.000 window=8
+Type a message and press Enter. exit or quit ends the session.
+-------------------------------------------------------------------
+User: I have not. I have heard really good thinks about it though. Seems like an interesting show.
+Bot: My husband and I have watched it several times. It's very interesting to watch them create.
+  [chat] tokens=18 steps=19 eos=1 unk=0 prompt_ms=2.93 gen_ms=18.52 speed=1026.0 tok/s bare=18 graph=1 fallback=0
+User: That's very interesting. What others things do you like to do as a hobby? I enjoy water skiing.
+Bot: I like to read.
+  [chat] tokens=5 steps=6 eos=1 unk=0 prompt_ms=3.53 gen_ms=8.31 speed=722.4 tok/s bare=2 graph=4 fallback=0
+User: That's very cool. Where do you sell your stuff?
+Bot: I know chess, football, and video games.
+  [chat] tokens=10 steps=11 eos=1 unk=0 prompt_ms=1.98 gen_ms=11.43 speed=962.3 tok/s bare=11 graph=0 fallback=0
+User: I've never been to Georgia. I have heard there are a lot of swamps.
+Bot: I like to read.
+  [chat] tokens=5 steps=6 eos=1 unk=1 prompt_ms=2.56 gen_ms=7.48 speed=801.7 tok/s bare=4 graph=2 fallback=0
+User: I like to sew and read
+Bot: I like talking with you.
+  [chat] tokens=6 steps=7 eos=1 unk=0 prompt_ms=1.28 gen_ms=8.77 speed=798.0 tok/s bare=6 graph=1 fallback=0
+User: I don't sell. Just for myself, friends and family. Do you live near a lake to ski?
+Bot: I love to visit the beach. I like taking long walks on the beach.
+  [chat] tokens=16 steps=17 eos=1 unk=0 prompt_ms=5.21 gen_ms=18.10 speed=939.3 tok/s bare=12 graph=5 fallback=0
+User: Only in South Georgia. I live in the north. Do you still live in Michigan?
+Bot: I love the beach. I haven't been in a long time.
+  [chat] tokens=13 steps=14 eos=1 unk=0 prompt_ms=3.19 gen_ms=15.86 speed=882.7 tok/s bare=10 graph=4 fallback=0
+User: I have never heard of it before, is it like an adventure game?
+Bot: Yes, I like to read.
+  [chat] tokens=7 steps=8 eos=1 unk=0 prompt_ms=2.57 gen_ms=9.47 speed=844.9 tok/s bare=8 graph=0 fallback=0
+User: Ahh I used to play deus ex but lately I'm battling quake it's my happy place
+Bot: I love to go to the gym, or go running down the beach.
+  [chat] tokens=15 steps=16 eos=1 unk=3 prompt_ms=2.69 gen_ms=17.85 speed=896.1 tok/s bare=13 graph=3 fallback=0
+User: My brother plays warhammer and risk he tries to get me to play on weekends but I take my fur babies for walks on weekends
+Bot: I love to go to the gym, or go running down the beach.
+  [chat] tokens=15 steps=16 eos=1 unk=1 prompt_ms=3.63 gen_ms=16.34 speed=979.5 tok/s bare=12 graph=4 fallback=0
