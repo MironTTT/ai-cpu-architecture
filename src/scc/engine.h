@@ -3,6 +3,7 @@
 
 #include "blackboard.h"
 #include "circuits.h"
+#include "facts.h"
 #include "router.h"
 #include "tools.h"
 #include "types.h"
@@ -24,6 +25,8 @@ struct StepRecord {
     bool answer_present = false;
     std::string detail;
     std::string answer;
+    std::string active_type;
+    double probability = 0.0;
     size_t active_bytes = 0;
     double milliseconds = 0.0;
 };
@@ -43,7 +46,8 @@ struct SolveResult {
 
 class Engine {
 public:
-    explicit Engine(Blackboard& board, ToolRunner* tools = nullptr);
+    explicit Engine(Blackboard& board, ToolRunner* tools = nullptr,
+                    FactMemory* facts = nullptr, const Router* router = nullptr);
 
     SolveResult solve(TaskKind task, NodeId focus, size_t max_steps = 64);
 
@@ -51,7 +55,8 @@ public:
 
 private:
     Blackboard& board_;
-    Router router_;
+    Router owned_router_;
+    const Router* router_ = nullptr;
     CircuitExecutor circuits_;
 };
 

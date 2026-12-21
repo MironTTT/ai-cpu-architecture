@@ -338,6 +338,7 @@ const char* to_string(NodeType type) {
         case NodeType::Answer: return "answer";
         case NodeType::Tool: return "tool";
         case NodeType::State: return "state";
+        case NodeType::Question: return "question";
     }
     return "unknown";
 }

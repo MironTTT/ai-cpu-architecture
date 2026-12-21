@@ -108,7 +108,8 @@ std::string compressed_chain(const DemoTask& task) {
 
 std::string summary_json(const std::vector<DemoTask>& tasks,
                          const std::vector<CircuitSpec>& specs,
-                         const Metrics& metrics) {
+                         const Metrics& metrics,
+                         const ReportExtras& extras) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << "{\n";
@@ -188,6 +189,8 @@ std::string summary_json(const std::vector<DemoTask>& tasks,
             out << ", \"turn\": " << step.turn;
             out << ", \"circuit\": \"" << json_escape(step.name) << "\"";
             out << ", \"condition\": \"" << json_escape(step.condition) << "\"";
+            out << ", \"active_type\": \"" << json_escape(step.active_type) << "\"";
+            out << ", \"probability\": " << number(step.probability, 6);
             out << ", \"route\": [";
             for (size_t j = 0; j < step.route.size(); ++j) {
                 if (j != 0) {
@@ -240,10 +243,55 @@ std::string summary_json(const std::vector<DemoTask>& tasks,
         << "\n";
     out << "  },\n";
 
+    out << "  \"router\": {\n";
+    out << "    \"learned\": " << json_bool(extras.router_present) << ",\n";
+    out << "    \"features\": [\"active_node_type\", \"last_circuit\", \"last_success\"],\n";
+    out << "    \"hidden\": " << extras.router.hidden << ",\n";
+    out << "    \"input_dim\": " << extras.router.input_dim << ",\n";
+    out << "    \"output_dim\": " << extras.router.output_dim << ",\n";
+    out << "    \"param_count\": " << extras.router.param_count << ",\n";
+    out << "    \"trained_episodes\": " << extras.router.trained_episodes << ",\n";
+    out << "    \"train_seconds\": " << number(extras.router.train_seconds) << ",\n";
+    out << "    \"episodes_per_second\": " << number(extras.episodes_per_second, 2) << ",\n";
+    out << "    \"train_solved_rate\": " << number(extras.train_solved_rate, 4) << ",\n";
+    out << "    \"train_avg_steps\": " << number(extras.train_avg_steps, 4) << ",\n";
+    out << "    \"eval_before\": {\"choice_accuracy\": "
+        << number(extras.router.before_choice, 6)
+        << ", \"solved_rate\": " << number(extras.router.before_solved, 4)
+        << ", \"avg_steps\": " << number(extras.router.before_steps, 4) << "},\n";
+    out << "    \"eval_after\": {\"choice_accuracy\": "
+        << number(extras.router.after_choice, 6)
+        << ", \"solved_rate\": " << number(extras.router.after_solved, 4)
+        << ", \"avg_steps\": " << number(extras.router.after_steps, 4) << "},\n";
+    out << "    \"curve\": [";
+    const size_t curve_points = std::min({extras.curve_episodes.size(),
+                                          extras.curve_choice.size(),
+                                          extras.curve_solved.size(),
+                                          extras.curve_steps.size()});
+    for (size_t i = 0; i < curve_points; ++i) {
+        if (i != 0) {
+            out << ", ";
+        }
+        out << "{\"episode\": " << extras.curve_episodes[i]
+            << ", \"choice_accuracy\": " << number(extras.curve_choice[i], 6)
+            << ", \"solved_rate\": " << number(extras.curve_solved[i], 4)
+            << ", \"avg_steps\": " << number(extras.curve_steps[i], 4) << "}";
+    }
+    out << "]\n";
+    out << "  },\n";
+
+    out << "  \"facts\": {\n";
+    out << "    \"records\": " << extras.fact_records << ",\n";
+    out << "    \"bare_memory_bytes\": " << extras.fact_bare_bytes << "\n";
+    out << "  },\n";
+
     out << "  \"limits\": [\n";
     const char* limits[] = {
-        "Hand-written circuits and a priority router only; no learned router.",
+        "The router is a small learned MLP over active-node type, previous circuit, and previous step outcome; it only chooses among circuits whose can_apply check passes.",
+        "Training uses four task families and a simulated compiler for the code family; the policy is not a general task planner.",
         "Dialogue replies are composed by NEXT_TOKEN from authored token chains; unknown input has no chain.",
+        "Fact answers are assembled with English templates over the CSV fact store; Graph-GPT formulation is not connected yet.",
+        "Fact retrieval is exact-context BARE memory; questions must name a known entity and optionally a known category or attribute phrase.",
         "Logic covers positive rules over flat predicate atoms with variables; no negation, equality, functions, or cycle guard.",
         "The code demo edits one function in one header and validates compilation of that header, not a full project build.",
         "Compiler and Python subprocess startup are included in code task latency.",
@@ -258,7 +306,50 @@ std::string summary_json(const std::vector<DemoTask>& tasks,
     return out.str();
 }
 
-void print_report(const std::vector<DemoTask>& tasks, const Metrics& metrics, bool trace) {
+std::string router_report_json(const RouterTrainingResult& training,
+                               const RouterMetrics& metrics) {
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << "{\n";
+    out << "  \"schema\": 1,\n";
+    out << "  \"kind\": \"scc_mlp_router\",\n";
+    out << "  \"features\": [\"active_node_type\", \"last_circuit\", \"last_success\"],\n";
+    out << "  \"hidden\": " << metrics.hidden << ",\n";
+    out << "  \"input_dim\": " << metrics.input_dim << ",\n";
+    out << "  \"output_dim\": " << metrics.output_dim << ",\n";
+    out << "  \"param_count\": " << metrics.param_count << ",\n";
+    out << "  \"trained_episodes\": " << metrics.trained_episodes << ",\n";
+    out << "  \"train_seconds\": " << number(metrics.train_seconds) << ",\n";
+    out << "  \"episodes_per_second\": " << number(training.episodes_per_second, 2) << ",\n";
+    out << "  \"train_solved_rate\": " << number(metrics.train_solved_rate, 4) << ",\n";
+    out << "  \"train_avg_steps\": " << number(metrics.train_avg_steps, 4) << ",\n";
+    out << "  \"eval_before\": {\"choice_accuracy\": "
+        << number(metrics.before_choice, 6)
+        << ", \"solved_rate\": " << number(metrics.before_solved, 4)
+        << ", \"avg_steps\": " << number(metrics.before_steps, 4) << "},\n";
+    out << "  \"eval_after\": {\"choice_accuracy\": "
+        << number(metrics.after_choice, 6)
+        << ", \"solved_rate\": " << number(metrics.after_solved, 4)
+        << ", \"avg_steps\": " << number(metrics.after_steps, 4) << "},\n";
+    out << "  \"curve\": [\n";
+    const size_t points = std::min({training.curve_episodes.size(),
+                                    training.curve_choice.size(),
+                                    training.curve_solved.size(),
+                                    training.curve_steps.size()});
+    for (size_t i = 0; i < points; ++i) {
+        out << "    {\"episode\": " << training.curve_episodes[i]
+            << ", \"choice_accuracy\": " << number(training.curve_choice[i], 6)
+            << ", \"solved_rate\": " << number(training.curve_solved[i], 4)
+            << ", \"avg_steps\": " << number(training.curve_steps[i], 4) << "}"
+            << (i + 1 == points ? "" : ",") << "\n";
+    }
+    out << "  ]\n";
+    out << "}\n";
+    return out.str();
+}
+
+void print_report(const std::vector<DemoTask>& tasks, const Metrics& metrics,
+                  bool trace, const ReportExtras& extras) {
     std::cout << "[scc] tasks=" << metrics.tasks
               << " solved=" << metrics.solved_tasks
               << " pct=" << number(metrics.solved_pct, 1)
@@ -274,6 +365,23 @@ void print_report(const std::vector<DemoTask>& tasks, const Metrics& metrics, bo
               << " MB) target=12.000000 MB active_ok="
               << (metrics.active_within_target ? 1 : 0)
               << " process_ws=" << metrics.process_working_set_bytes << " B\n";
+    std::cout << "[scc] router=learned loaded=" << (extras.router_present ? 1 : 0)
+              << " hidden=" << extras.router.hidden
+              << " input=" << extras.router.input_dim
+              << " output=" << extras.router.output_dim
+              << " params=" << extras.router.param_count
+              << " trained_episodes=" << extras.router.trained_episodes
+              << " train_seconds=" << number(extras.router.train_seconds, 3)
+              << " episodes_per_s=" << number(extras.episodes_per_second, 1) << "\n";
+    std::cout << "[scc] router_eval choice_before="
+              << number(extras.router.before_choice, 4)
+              << " choice_after=" << number(extras.router.after_choice, 4)
+              << " solved_before=" << number(extras.router.before_solved, 4)
+              << " solved_after=" << number(extras.router.after_solved, 4)
+              << " steps_before=" << number(extras.router.before_steps, 3)
+              << " steps_after=" << number(extras.router.after_steps, 3) << "\n";
+    std::cout << "[scc] facts records=" << extras.fact_records
+              << " bare_bytes=" << extras.fact_bare_bytes << "\n";
 
     for (const DemoTask& task : tasks) {
         std::cout << "[scc] task=" << task.id

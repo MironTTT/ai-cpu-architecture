@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "kind": "scc_mlp_router",
+  "features": ["active_node_type", "last_circuit", "last_success"],
+  "hidden": 64,
+  "input_dim": 27,
+  "output_dim": 13,
+  "param_count": 2637,
+  "trained_episodes": 6000,
+  "train_seconds": 1.041910,
+  "episodes_per_second": 5758.66,
+  "train_solved_rate": 0.9933,
+  "train_avg_steps": 5.3908,
+  "eval_before": {"choice_accuracy": 0.213270, "solved_rate": 0.3333, "avg_steps": 23.4444},
+  "eval_after": {"choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+  "curve": [
+    {"episode": 0, "choice_accuracy": 0.213270, "solved_rate": 0.3333, "avg_steps": 23.4444},
+    {"episode": 600, "choice_accuracy": 0.875000, "solved_rate": 1.0000, "avg_steps": 5.3333},
+    {"episode": 1200, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 1800, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 2400, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 3000, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 3600, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 4200, "choice_accuracy": 0.937500, "solved_rate": 1.0000, "avg_steps": 5.3333},
+    {"episode": 4800, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 5400, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    {"episode": 6000, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}
+  ]
+}

@@ -47,7 +47,7 @@ std::vector<NodeId> add_token_chain(Blackboard& board, const std::vector<std::st
     return ids;
 }
 
-DemoTask run_dialog_demo(ToolRunner* tools) {
+DemoTask run_dialog_demo(ToolRunner* tools, const Router* router) {
     DemoTask task;
     task.id = "dialog";
     task.kind = TaskKind::Dialog;
@@ -81,7 +81,7 @@ DemoTask run_dialog_demo(ToolRunner* tools) {
         board.add_string_node(NodeType::Fact, fact, false);
     }
 
-    Engine engine(board, tools);
+    Engine engine(board, tools, nullptr, router);
     task.solved = true;
     bool all_turns = true;
     for (size_t i = 0; i < turns.size(); ++i) {
@@ -129,17 +129,17 @@ DemoTask run_dialog_demo(ToolRunner* tools) {
     return task;
 }
 
-DemoTask run_logic_demo() {
+DemoTask run_logic_demo(const Router* router) {
     DemoTask task;
     task.id = "logic";
     task.kind = TaskKind::Logic;
     Blackboard board;
     board.add_string_node(NodeType::Goal, "mortal(socrates)?");
-    board.add_string_node(NodeType::Rule, "mortal(X) :- human(X)", false);
+    const NodeId rule = board.add_string_node(NodeType::Rule, "mortal(X) :- human(X)", false);
     board.add_string_node(NodeType::Fact, "human(socrates)", false);
 
-    Engine engine(board, nullptr);
-    const SolveResult result = engine.solve(TaskKind::Logic, kInvalidNode, 32);
+    Engine engine(board, nullptr, nullptr, router);
+    const SolveResult result = engine.solve(TaskKind::Logic, rule, 32);
     task.solved = result.solved;
     task.answer = result.answer;
     task.detail = result.detail;
@@ -153,7 +153,7 @@ DemoTask run_logic_demo() {
     return task;
 }
 
-DemoTask run_code_demo(ToolRunner* tools) {
+DemoTask run_code_demo(ToolRunner* tools, const Router* router) {
     DemoTask task;
     task.id = "code";
     task.kind = TaskKind::Code;
@@ -162,11 +162,10 @@ DemoTask run_code_demo(ToolRunner* tools) {
     std::string code_task = proto::make_field(proto::kKind, proto::kCodeTask);
     proto::set(code_task, "file", "src/cpp/graph.h");
     proto::set(code_task, "target", "execute");
-    const NodeId goal = board.find_nodes(NodeType::Goal).front();
-    board.add_string_node(NodeType::State, code_task);
+    const NodeId state = board.add_string_node(NodeType::State, code_task);
 
-    Engine engine(board, tools);
-    const SolveResult result = engine.solve(TaskKind::Code, goal, 32);
+    Engine engine(board, tools, nullptr, router);
+    const SolveResult result = engine.solve(TaskKind::Code, state, 32);
     task.solved = result.solved;
     task.answer = result.answer;
     task.detail = result.detail;
@@ -180,14 +179,77 @@ DemoTask run_code_demo(ToolRunner* tools) {
     return task;
 }
 
+DemoTask run_fact_demo(FactMemory* facts, const Router* router) {
+    DemoTask task;
+    task.id = "facts";
+    task.kind = TaskKind::Fact;
+    if (facts == nullptr || facts->size() == 0) {
+        task.detail = "fact memory is unavailable";
+        return task;
+    }
+    const std::vector<std::string> questions = {
+        "What vitamins are in an apple?",
+        "How much fiber is in an apple?",
+        "What nutrients are in a banana?",
+    };
+    task.solved = true;
+    bool all_solved = true;
+    for (size_t i = 0; i < questions.size(); ++i) {
+        Blackboard board;
+        facts->attach_to_board(board, false);
+        const NodeId question = board.add_string_node(NodeType::Question, questions[i]);
+        Engine engine(board, nullptr, facts, router);
+        SolveResult result = engine.solve(TaskKind::Fact, question, 32);
+        for (StepRecord& step : result.steps) {
+            step.turn = i + 1;
+            step.index = task.steps.size() + 1;
+            task.steps.push_back(std::move(step));
+        }
+        task.turn_answers.push_back(result.answer);
+        task.seconds += result.seconds;
+        task.max_active_bytes = std::max(task.max_active_bytes, result.max_active_bytes);
+        if (!result.solved) {
+            all_solved = false;
+            task.detail = "question " + std::to_string(i + 1) + " failed: " + result.detail;
+        }
+        task.final_active_bytes = board.working_set_bytes();
+        task.hot_nodes = board.hot_count();
+        task.cold_nodes = board.cold_count();
+        task.edges = board.edge_count();
+    }
+    task.solved = all_solved;
+    if (task.solved) {
+        std::string transcript;
+        for (size_t i = 0; i < questions.size(); ++i) {
+            if (i != 0) {
+                transcript += " | ";
+            }
+            transcript += questions[i] + " -> " + task.turn_answers[i];
+        }
+        task.answer = transcript;
+        task.detail = std::to_string(questions.size()) +
+                      " fact questions answered via RETRIEVE_ASSOC and COMPOSE_ANSWER";
+    }
+    return task;
+}
+
 }  // namespace
 
-std::vector<DemoTask> run_demos(const std::filesystem::path& root) {
+std::vector<DemoTask> run_demos(const std::filesystem::path& root, const Router* router,
+                                FactMemory* facts) {
     ToolRunner tools(root);
+    FactMemory local_facts;
+    std::string error;
+    FactMemory* store = facts;
+    if (store == nullptr &&
+        local_facts.load_csv((root / "data" / "scc" / "facts.csv").string(), error)) {
+        store = &local_facts;
+    }
     std::vector<DemoTask> tasks;
-    tasks.push_back(run_dialog_demo(&tools));
-    tasks.push_back(run_logic_demo());
-    tasks.push_back(run_code_demo(&tools));
+    tasks.push_back(run_dialog_demo(&tools, router));
+    tasks.push_back(run_logic_demo(router));
+    tasks.push_back(run_code_demo(&tools, router));
+    tasks.push_back(run_fact_demo(store, router));
     return tasks;
 }
 

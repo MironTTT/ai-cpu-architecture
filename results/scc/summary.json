@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "prototype": "scc",
-  "circuit_count": 11,
+  "circuit_count": 13,
   "circuits": [
     {"name": "COPY_NODE", "inputs": ["source node"], "outputs": ["new node with copied value"], "side_effects": ["equals edge from the copy to the source"]},
     {"name": "BIND_ROLE", "inputs": ["unbound role node", "target node or target value"], "outputs": ["role edge target -> role"], "side_effects": ["promotes the role and target into the hot pool"]},
@@ -13,7 +13,9 @@
     {"name": "COUNT", "inputs": ["node or node type"], "outputs": ["concept node with decimal count"], "side_effects": ["none"]},
     {"name": "NEXT_TOKEN", "inputs": ["bound role cursor", "token chain"], "outputs": ["answer token text", "EOS state"], "side_effects": ["advances the role edge along next edges"]},
     {"name": "VERIFY", "inputs": ["goal, candidate answer, rule/fact/tool evidence"], "outputs": ["answer node and verified state on success"], "side_effects": ["logic chainer, dialogue template check, or AST check + compiler result"]},
-    {"name": "PATCH_AST", "inputs": ["unpatched AST node", "source file"], "outputs": ["patched AST node", "patched file"], "side_effects": ["writes results/scc/code/patched/<file> and adds <cstdio> when needed"]}
+    {"name": "PATCH_AST", "inputs": ["unpatched AST node", "source file"], "outputs": ["patched AST node", "patched file"], "side_effects": ["writes results/scc/code/patched/<file> and adds <cstdio> when needed"]},
+    {"name": "RETRIEVE_ASSOC", "inputs": ["question node", "BARE fact memory"], "outputs": ["facts_retrieved state", "top-k fact nodes"], "side_effects": ["queries BARE fuzzy memory by the current question context and promotes retrieved facts"]},
+    {"name": "COMPOSE_ANSWER", "inputs": ["facts_verified state", "retrieved facts", "question node"], "outputs": ["answer node"], "side_effects": ["assembles an English sentence from the matching fact records"]}
   ],
   "tasks": [
     {
@@ -21,8 +23,8 @@
       "kind": "dialog",
       "solved": true,
       "steps": 15,
-      "seconds": 0.000081,
-      "steps_per_second": 186104.218362,
+      "seconds": 0.000124,
+      "steps_per_second": 121359.223301,
       "answer": "Hello -> Hello! What's new? | Fine, and you? -> Great.",
       "detail": "2 turns verified through NEXT_TOKEN chains",
       "max_active_bytes": 2107,
@@ -33,21 +35,21 @@
       "chain": ["BIND_ROLE", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "VERIFY", "BIND_ROLE", "NEXT_TOKEN", "NEXT_TOKEN", "NEXT_TOKEN", "VERIFY"],
       "turn_answers": ["Hello! What's new?", "Great."],
       "trace": [
-        {"step": 1, "turn": 1, "circuit": "BIND_ROLE", "condition": "unfilled role", "route": ["BIND_ROLE"], "verified": false, "active_bytes": 298, "milliseconds": 0.0033, "detail": "bound role 17 to node 2", "answer": "", "outputs": [17, 2]},
-        {"step": 2, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 516, "milliseconds": 0.0037, "detail": "token=Hello", "answer": "", "outputs": [18]},
-        {"step": 3, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 719, "milliseconds": 0.0019, "detail": "token=!", "answer": "", "outputs": [18]},
-        {"step": 4, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 762, "milliseconds": 0.0012, "detail": "token= ", "answer": "", "outputs": [18]},
-        {"step": 5, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1045, "milliseconds": 0.0029, "detail": "token=What's", "answer": "", "outputs": [18]},
-        {"step": 6, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1088, "milliseconds": 0.0011, "detail": "token= ", "answer": "", "outputs": [18]},
-        {"step": 7, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1595, "milliseconds": 0.0016, "detail": "token=new", "answer": "", "outputs": [18]},
-        {"step": 8, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1958, "milliseconds": 0.0015, "detail": "token=?", "answer": "", "outputs": [18]},
-        {"step": 9, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 2012, "milliseconds": 0.0019, "detail": "end of reply", "answer": "", "outputs": [19]},
-        {"step": 10, "turn": 1, "circuit": "VERIFY", "condition": "end-of-reply token reached", "route": ["VERIFY"], "verified": true, "active_bytes": 2107, "milliseconds": 0.0080, "detail": "dialogue reply is non-empty and matches the reply fact for the user turn", "answer": "Hello! What's new?", "outputs": [20]},
-        {"step": 11, "turn": 2, "circuit": "BIND_ROLE", "condition": "unfilled role", "route": ["BIND_ROLE"], "verified": false, "active_bytes": 1626, "milliseconds": 0.0011, "detail": "bound role 21 to node 12", "answer": "", "outputs": [21, 12]},
-        {"step": 12, "turn": 2, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1684, "milliseconds": 0.0010, "detail": "token=Great", "answer": "", "outputs": [22]},
-        {"step": 13, "turn": 2, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1727, "milliseconds": 0.0010, "detail": "token=.", "answer": "", "outputs": [22]},
-        {"step": 14, "turn": 2, "circuit": "NEXT_TOKEN", "condition": "cursor is bound and a next token exists", "route": ["NEXT_TOKEN"], "verified": false, "active_bytes": 1781, "milliseconds": 0.0012, "detail": "end of reply", "answer": "", "outputs": [23]},
-        {"step": 15, "turn": 2, "circuit": "VERIFY", "condition": "end-of-reply token reached", "route": ["VERIFY"], "verified": true, "active_bytes": 1876, "milliseconds": 0.0030, "detail": "dialogue reply is non-empty and matches the reply fact for the user turn", "answer": "Great.", "outputs": [24]}
+        {"step": 1, "turn": 1, "circuit": "BIND_ROLE", "condition": "learned", "active_type": "token", "probability": 0.994477, "route": ["BIND_ROLE", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 298, "milliseconds": 0.0029, "detail": "bound role 17 to node 2", "answer": "", "outputs": [17, 2]},
+        {"step": 2, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "token", "probability": 0.999436, "route": ["NEXT_TOKEN", "UNBIND_ROLE", "COUNT"], "verified": false, "active_bytes": 516, "milliseconds": 0.0028, "detail": "token=Hello", "answer": "", "outputs": [18]},
+        {"step": 3, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 719, "milliseconds": 0.0024, "detail": "token=!", "answer": "", "outputs": [18]},
+        {"step": 4, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 762, "milliseconds": 0.0009, "detail": "token= ", "answer": "", "outputs": [18]},
+        {"step": 5, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1045, "milliseconds": 0.0013, "detail": "token=What's", "answer": "", "outputs": [18]},
+        {"step": 6, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1088, "milliseconds": 0.0008, "detail": "token= ", "answer": "", "outputs": [18]},
+        {"step": 7, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1595, "milliseconds": 0.0014, "detail": "token=new", "answer": "", "outputs": [18]},
+        {"step": 8, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1958, "milliseconds": 0.0020, "detail": "token=?", "answer": "", "outputs": [18]},
+        {"step": 9, "turn": 1, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 2012, "milliseconds": 0.0015, "detail": "end of reply", "answer": "", "outputs": [19]},
+        {"step": 10, "turn": 1, "circuit": "VERIFY", "condition": "learned", "active_type": "state", "probability": 0.999662, "route": ["VERIFY", "UNBIND_ROLE", "COPY_NODE"], "verified": true, "active_bytes": 2107, "milliseconds": 0.0046, "detail": "dialogue reply is non-empty and matches the reply fact for the user turn", "answer": "Hello! What's new?", "outputs": [20]},
+        {"step": 11, "turn": 2, "circuit": "BIND_ROLE", "condition": "learned", "active_type": "token", "probability": 0.994477, "route": ["BIND_ROLE", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1626, "milliseconds": 0.0010, "detail": "bound role 21 to node 12", "answer": "", "outputs": [21, 12]},
+        {"step": 12, "turn": 2, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "token", "probability": 0.999436, "route": ["NEXT_TOKEN", "UNBIND_ROLE", "COUNT"], "verified": false, "active_bytes": 1684, "milliseconds": 0.0008, "detail": "token=Great", "answer": "", "outputs": [22]},
+        {"step": 13, "turn": 2, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1727, "milliseconds": 0.0009, "detail": "token=.", "answer": "", "outputs": [22]},
+        {"step": 14, "turn": 2, "circuit": "NEXT_TOKEN", "condition": "learned", "active_type": "answer", "probability": 0.999661, "route": ["NEXT_TOKEN", "COUNT", "COPY_NODE"], "verified": false, "active_bytes": 1781, "milliseconds": 0.0010, "detail": "end of reply", "answer": "", "outputs": [23]},
+        {"step": 15, "turn": 2, "circuit": "VERIFY", "condition": "learned", "active_type": "state", "probability": 0.999662, "route": ["VERIFY", "UNBIND_ROLE", "COPY_NODE"], "verified": true, "active_bytes": 1876, "milliseconds": 0.0024, "detail": "dialogue reply is non-empty and matches the reply fact for the user turn", "answer": "Great.", "outputs": [24]}
       ]
     },
     {
@@ -55,8 +57,8 @@
       "kind": "logic",
       "solved": true,
       "steps": 4,
-      "seconds": 0.000049,
-      "steps_per_second": 81799.591002,
+      "seconds": 0.000067,
+      "steps_per_second": 59612.518629,
       "answer": "yes: mortal(socrates)",
       "detail": "forward chain derived mortal(socrates) in 2 rounds",
       "max_active_bytes": 1647,
@@ -67,10 +69,10 @@
       "chain": ["MATCH_RULE", "BIND_ROLE", "APPLY_RULE", "VERIFY"],
       "turn_answers": [],
       "trace": [
-        {"step": 1, "turn": 1, "circuit": "MATCH_RULE", "condition": "rule + fact have no matched instance yet", "route": ["MATCH_RULE"], "verified": false, "active_bytes": 723, "milliseconds": 0.0068, "detail": "created 2 match artifact(s)", "answer": "", "outputs": [5, 4]},
-        {"step": 2, "turn": 1, "circuit": "BIND_ROLE", "condition": "unfilled role", "route": ["BIND_ROLE", "APPLY_RULE", "MATCH_RULE"], "verified": false, "active_bytes": 762, "milliseconds": 0.0010, "detail": "bound role 5 to node 6", "answer": "", "outputs": [6, 5]},
-        {"step": 3, "turn": 1, "circuit": "APPLY_RULE", "condition": "rule instance is ready", "route": ["APPLY_RULE", "MATCH_RULE"], "verified": false, "active_bytes": 1057, "milliseconds": 0.0026, "detail": "derived mortal(socrates)", "answer": "", "outputs": [7]},
-        {"step": 4, "turn": 1, "circuit": "VERIFY", "condition": "goal conclusion is present", "route": ["VERIFY", "APPLY_RULE", "MATCH_RULE"], "verified": true, "active_bytes": 1647, "milliseconds": 0.0123, "detail": "forward chain derived mortal(socrates) in 2 rounds", "answer": "yes: mortal(socrates)", "outputs": [8, 9]}
+        {"step": 1, "turn": 1, "circuit": "MATCH_RULE", "condition": "learned", "active_type": "rule", "probability": 0.997373, "route": ["MATCH_RULE", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 723, "milliseconds": 0.0093, "detail": "created 2 match artifact(s)", "answer": "", "outputs": [5, 4]},
+        {"step": 2, "turn": 1, "circuit": "BIND_ROLE", "condition": "learned", "active_type": "state", "probability": 0.999791, "route": ["BIND_ROLE", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 762, "milliseconds": 0.0010, "detail": "bound role 5 to node 6", "answer": "", "outputs": [6, 5]},
+        {"step": 3, "turn": 1, "circuit": "APPLY_RULE", "condition": "learned", "active_type": "role", "probability": 0.999742, "route": ["APPLY_RULE", "UNBIND_ROLE", "COPY_NODE"], "verified": false, "active_bytes": 1057, "milliseconds": 0.0044, "detail": "derived mortal(socrates)", "answer": "", "outputs": [7]},
+        {"step": 4, "turn": 1, "circuit": "VERIFY", "condition": "learned", "active_type": "fact", "probability": 0.991973, "route": ["VERIFY", "UNBIND_ROLE", "COPY_NODE"], "verified": true, "active_bytes": 1647, "milliseconds": 0.0087, "detail": "forward chain derived mortal(socrates) in 2 rounds", "answer": "yes: mortal(socrates)", "outputs": [8, 9]}
       ]
     },
     {
@@ -78,8 +80,8 @@
       "kind": "code",
       "solved": true,
       "steps": 4,
-      "seconds": 3.529243,
-      "steps_per_second": 1.133387,
+      "seconds": 2.710635,
+      "steps_per_second": 1.475669,
       "answer": "log added to execute; compiled",
       "detail": "AST parser confirmed the log as the first body statement and the compiler accepted the header",
       "max_active_bytes": 1705,
@@ -90,32 +92,86 @@
       "chain": ["CALL_TOOL", "PATCH_AST", "CALL_TOOL", "VERIFY"],
       "turn_answers": [],
       "trace": [
-        {"step": 1, "turn": 1, "circuit": "CALL_TOOL", "condition": "AST lookup is needed", "route": ["CALL_TOOL"], "verified": false, "active_bytes": 908, "milliseconds": 173.7041, "detail": "ast.find ok=1", "answer": "", "outputs": [3, 4]},
-        {"step": 2, "turn": 1, "circuit": "PATCH_AST", "condition": "parsed AST needs the log edit", "route": ["PATCH_AST"], "verified": false, "active_bytes": 988, "milliseconds": 2.7015, "detail": "patched results/scc/code/patched/graph.h", "answer": "", "outputs": [4]},
-        {"step": 3, "turn": 1, "circuit": "CALL_TOOL", "condition": "patched AST needs compilation", "route": ["CALL_TOOL"], "verified": false, "active_bytes": 1339, "milliseconds": 3217.9153, "detail": "compile ok=1 compiled=1", "answer": "", "outputs": [5]},
-        {"step": 4, "turn": 1, "circuit": "VERIFY", "condition": "compiler result is present", "route": ["VERIFY"], "verified": true, "active_bytes": 1705, "milliseconds": 134.8878, "detail": "AST parser confirmed the log as the first body statement and the compiler accepted the header", "answer": "log added to execute; compiled", "outputs": [6, 7]}
+        {"step": 1, "turn": 1, "circuit": "CALL_TOOL", "condition": "learned", "active_type": "state", "probability": 0.998376, "route": ["CALL_TOOL", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 908, "milliseconds": 156.0510, "detail": "ast.find ok=1", "answer": "", "outputs": [3, 4]},
+        {"step": 2, "turn": 1, "circuit": "PATCH_AST", "condition": "learned", "active_type": "ast", "probability": 0.999663, "route": ["PATCH_AST", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 988, "milliseconds": 1.8521, "detail": "patched results/scc/code/patched/graph.h", "answer": "", "outputs": [4]},
+        {"step": 3, "turn": 1, "circuit": "CALL_TOOL", "condition": "learned", "active_type": "ast", "probability": 0.999122, "route": ["CALL_TOOL", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 1339, "milliseconds": 2390.4363, "detail": "compile ok=1 compiled=1", "answer": "", "outputs": [5]},
+        {"step": 4, "turn": 1, "circuit": "VERIFY", "condition": "learned", "active_type": "tool", "probability": 0.999581, "route": ["VERIFY", "COPY_NODE", "COUNT"], "verified": true, "active_bytes": 1705, "milliseconds": 162.2093, "detail": "AST parser confirmed the log as the first body statement and the compiler accepted the header", "answer": "log added to execute; compiled", "outputs": [6, 7]}
+      ]
+    },
+    {
+      "id": "facts",
+      "kind": "fact",
+      "solved": true,
+      "steps": 12,
+      "seconds": 0.000337,
+      "steps_per_second": 35650.623886,
+      "answer": "What vitamins are in an apple? -> An apple contains vitamin C (4.6 mg/100g) and vitamin K (2.2 ug/100g). | How much fiber is in an apple? -> An apple contains 2.4 g/100g of fiber. | What nutrients are in a banana? -> A banana contains vitamin C (8.7 mg/100g), vitamin B6 (0.4 mg/100g), fiber (2.6 g/100g), and potassium (358 mg/100g).",
+      "detail": "3 fact questions answered via RETRIEVE_ASSOC and COMPOSE_ANSWER",
+      "max_active_bytes": 2151,
+      "final_active_bytes": 2151,
+      "hot_nodes": 9,
+      "cold_nodes": 9,
+      "edges": 0,
+      "chain": ["RETRIEVE_ASSOC", "VERIFY", "COMPOSE_ANSWER", "VERIFY", "RETRIEVE_ASSOC", "VERIFY", "COMPOSE_ANSWER", "VERIFY", "RETRIEVE_ASSOC", "VERIFY", "COMPOSE_ANSWER", "VERIFY"],
+      "turn_answers": ["An apple contains vitamin C (4.6 mg/100g) and vitamin K (2.2 ug/100g).", "An apple contains 2.4 g/100g of fiber.", "A banana contains vitamin C (8.7 mg/100g), vitamin B6 (0.4 mg/100g), fiber (2.6 g/100g), and potassium (358 mg/100g)."],
+      "trace": [
+        {"step": 1, "turn": 1, "circuit": "RETRIEVE_ASSOC", "condition": "learned", "active_type": "question", "probability": 0.991823, "route": ["RETRIEVE_ASSOC", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 700, "milliseconds": 0.0262, "detail": "retrieved 2 fact(s) from BARE memory", "answer": "", "outputs": [15, 1, 2]},
+        {"step": 2, "turn": 1, "circuit": "VERIFY", "condition": "learned", "active_type": "fact", "probability": 0.999800, "route": ["VERIFY", "COPY_NODE", "COUNT"], "verified": true, "active_bytes": 987, "milliseconds": 0.0067, "detail": "BARE retrieved facts cover the question; template answer pending", "answer": "", "outputs": [16]},
+        {"step": 3, "turn": 1, "circuit": "COMPOSE_ANSWER", "condition": "learned", "active_type": "state", "probability": 0.998358, "route": ["COMPOSE_ANSWER", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 1066, "milliseconds": 0.0096, "detail": "composed answer from 2 fact(s)", "answer": "", "outputs": [17]},
+        {"step": 4, "turn": 1, "circuit": "VERIFY", "condition": "learned", "active_type": "answer", "probability": 0.999818, "route": ["VERIFY", "COUNT", "COPY_NODE"], "verified": true, "active_bytes": 1433, "milliseconds": 0.0099, "detail": "BARE facts cover the question and the template answer matches the records", "answer": "An apple contains vitamin C (4.6 mg/100g) and vitamin K (2.2 ug/100g).", "outputs": [18]},
+        {"step": 5, "turn": 2, "circuit": "RETRIEVE_ASSOC", "condition": "learned", "active_type": "question", "probability": 0.991823, "route": ["RETRIEVE_ASSOC", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 493, "milliseconds": 0.0130, "detail": "retrieved 1 fact(s) from BARE memory", "answer": "", "outputs": [15, 3]},
+        {"step": 6, "turn": 2, "circuit": "VERIFY", "condition": "learned", "active_type": "fact", "probability": 0.999800, "route": ["VERIFY", "COPY_NODE", "COUNT"], "verified": true, "active_bytes": 700, "milliseconds": 0.0080, "detail": "BARE retrieved facts cover the question; template answer pending", "answer": "", "outputs": [16]},
+        {"step": 7, "turn": 2, "circuit": "COMPOSE_ANSWER", "condition": "learned", "active_type": "state", "probability": 0.998358, "route": ["COMPOSE_ANSWER", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 907, "milliseconds": 0.0157, "detail": "composed answer from 1 fact(s)", "answer": "", "outputs": [17]},
+        {"step": 8, "turn": 2, "circuit": "VERIFY", "condition": "learned", "active_type": "answer", "probability": 0.999818, "route": ["VERIFY", "COUNT", "COPY_NODE"], "verified": true, "active_bytes": 1034, "milliseconds": 0.0178, "detail": "BARE facts cover the question and the template answer matches the records", "answer": "An apple contains 2.4 g/100g of fiber.", "outputs": [18]},
+        {"step": 9, "turn": 3, "circuit": "RETRIEVE_ASSOC", "condition": "learned", "active_type": "question", "probability": 0.991823, "route": ["RETRIEVE_ASSOC", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 1082, "milliseconds": 0.0158, "detail": "retrieved 4 fact(s) from BARE memory", "answer": "", "outputs": [15, 5, 6, 7, 8]},
+        {"step": 10, "turn": 3, "circuit": "VERIFY", "condition": "learned", "active_type": "fact", "probability": 0.999800, "route": ["VERIFY", "COPY_NODE", "COUNT"], "verified": true, "active_bytes": 1449, "milliseconds": 0.0095, "detail": "BARE retrieved facts cover the question; template answer pending", "answer": "", "outputs": [16]},
+        {"step": 11, "turn": 3, "circuit": "COMPOSE_ANSWER", "condition": "learned", "active_type": "state", "probability": 0.998358, "route": ["COMPOSE_ANSWER", "COPY_NODE", "COUNT"], "verified": false, "active_bytes": 1576, "milliseconds": 0.0104, "detail": "composed answer from 4 fact(s)", "answer": "", "outputs": [17]},
+        {"step": 12, "turn": 3, "circuit": "VERIFY", "condition": "learned", "active_type": "answer", "probability": 0.999818, "route": ["VERIFY", "COUNT", "COPY_NODE"], "verified": true, "active_bytes": 2151, "milliseconds": 0.0158, "detail": "BARE facts cover the question and the template answer matches the records", "answer": "A banana contains vitamin C (8.7 mg/100g), vitamin B6 (0.4 mg/100g), fiber (2.6 g/100g), and potassium (358 mg/100g).", "outputs": [18]}
       ]
     }
   ],
   "metrics": {
-    "tasks": 3,
-    "solved_tasks": 3,
+    "tasks": 4,
+    "solved_tasks": 4,
     "solved_pct": 100.00,
-    "total_steps": 23,
-    "avg_steps": 7.6667,
-    "total_seconds": 3.529373,
-    "steps_per_second": 6.52,
-    "avg_latency_ms": 1176.458,
-    "max_active_bytes": 2107,
-    "max_active_mb": 0.002009,
+    "total_steps": 35,
+    "avg_steps": 8.7500,
+    "total_seconds": 2.711163,
+    "steps_per_second": 12.91,
+    "avg_latency_ms": 677.791,
+    "max_active_bytes": 2151,
+    "max_active_mb": 0.002051,
     "target_active_bytes": 12582912,
     "active_within_target": true,
-    "process_working_set_bytes": 5046272,
-    "process_working_set_mb": 4.812
+    "process_working_set_bytes": 5799936,
+    "process_working_set_mb": 5.531
+  },
+  "router": {
+    "learned": true,
+    "features": ["active_node_type", "last_circuit", "last_success"],
+    "hidden": 64,
+    "input_dim": 27,
+    "output_dim": 13,
+    "param_count": 2637,
+    "trained_episodes": 6000,
+    "train_seconds": 1.041910,
+    "episodes_per_second": 5758.66,
+    "train_solved_rate": 0.9933,
+    "train_avg_steps": 5.3908,
+    "eval_before": {"choice_accuracy": 0.213270, "solved_rate": 0.3333, "avg_steps": 23.4444},
+    "eval_after": {"choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000},
+    "curve": [{"episode": 0, "choice_accuracy": 0.213270, "solved_rate": 0.3333, "avg_steps": 23.4444}, {"episode": 600, "choice_accuracy": 0.875000, "solved_rate": 1.0000, "avg_steps": 5.3333}, {"episode": 1200, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 1800, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 2400, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 3000, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 3600, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 4200, "choice_accuracy": 0.937500, "solved_rate": 1.0000, "avg_steps": 5.3333}, {"episode": 4800, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 5400, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}, {"episode": 6000, "choice_accuracy": 1.000000, "solved_rate": 1.0000, "avg_steps": 5.0000}]
+  },
+  "facts": {
+    "records": 13,
+    "bare_memory_bytes": 29192
   },
   "limits": [
-    "Hand-written circuits and a priority router only; no learned router.",
+    "The router is a small learned MLP over active-node type, previous circuit, and previous step outcome; it only chooses among circuits whose can_apply check passes.",
+    "Training uses four task families and a simulated compiler for the code family; the policy is not a general task planner.",
     "Dialogue replies are composed by NEXT_TOKEN from authored token chains; unknown input has no chain.",
+    "Fact answers are assembled with English templates over the CSV fact store; Graph-GPT formulation is not connected yet.",
+    "Fact retrieval is exact-context BARE memory; questions must name a known entity and optionally a known category or attribute phrase.",
     "Logic covers positive rules over flat predicate atoms with variables; no negation, equality, functions, or cycle guard.",
     "The code demo edits one function in one header and validates compilation of that header, not a full project build.",
     "Compiler and Python subprocess startup are included in code task latency.",

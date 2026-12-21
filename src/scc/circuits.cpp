@@ -178,6 +178,35 @@ NodeId find_state_kind(const Blackboard& board, const std::string& kind) {
     return found;
 }
 
+NodeId find_question_node(const Blackboard& board, NodeId focus) {
+    const Node* focused = board.get(focus);
+    if (focused != nullptr && focused->type == NodeType::Question) {
+        return focus;
+    }
+    for (const NodeId id : board.find_nodes(NodeType::Question)) {
+        return id;
+    }
+    return kInvalidNode;
+}
+
+std::optional<std::string> question_text(const Blackboard& board, NodeId focus) {
+    return node_text(board, find_question_node(board, focus));
+}
+
+NodeId find_fact_node(const Blackboard& board, int fact_id) {
+    for (const NodeId id : board.find_nodes(NodeType::Fact)) {
+        const auto text = node_text(board, id);
+        if (!text.has_value()) {
+            continue;
+        }
+        const auto parsed = parse_id(proto::get_or(*text, "fact_id", ""));
+        if (parsed.has_value() && static_cast<int>(*parsed) == fact_id) {
+            return id;
+        }
+    }
+    return kInvalidNode;
+}
+
 bool has_tool(const Blackboard& board, const std::string& tool) {
     for (const NodeId id : board.find_nodes(NodeType::Tool)) {
         const auto value = node_text(board, id);
@@ -444,12 +473,14 @@ const char* circuit_name(CircuitKind kind) {
         case CircuitKind::NextToken: return "NEXT_TOKEN";
         case CircuitKind::Verify: return "VERIFY";
         case CircuitKind::PatchAst: return "PATCH_AST";
+        case CircuitKind::RetrieveAssoc: return "RETRIEVE_ASSOC";
+        case CircuitKind::ComposeAnswer: return "COMPOSE_ANSWER";
     }
     return "UNKNOWN";
 }
 
-CircuitExecutor::CircuitExecutor(ToolRunner* tools)
-    : tools_(tools), verifier_(tools) {
+CircuitExecutor::CircuitExecutor(ToolRunner* tools, FactMemory* facts)
+    : tools_(tools), facts_(facts), verifier_(tools, facts) {
     specs_ = {
         {CircuitKind::CopyNode, "COPY_NODE",
          {"source node"}, {"new node with copied value"},
@@ -487,6 +518,12 @@ CircuitExecutor::CircuitExecutor(ToolRunner* tools)
         {CircuitKind::PatchAst, "PATCH_AST",
          {"unpatched AST node", "source file"}, {"patched AST node", "patched file"},
          {"writes results/scc/code/patched/<file> and adds <cstdio> when needed"}},
+        {CircuitKind::RetrieveAssoc, "RETRIEVE_ASSOC",
+         {"question node", "BARE fact memory"}, {"facts_retrieved state", "top-k fact nodes"},
+         {"queries BARE fuzzy memory by the current question context and promotes retrieved facts"}},
+        {CircuitKind::ComposeAnswer, "COMPOSE_ANSWER",
+         {"facts_verified state", "retrieved facts", "question node"}, {"answer node"},
+         {"assembles an English sentence from the matching fact records"}},
     };
 }
 
@@ -513,6 +550,8 @@ bool CircuitExecutor::can_apply(CircuitKind kind, const Blackboard& board,
         case CircuitKind::NextToken: return can_next_token(board, request);
         case CircuitKind::Verify: return can_verify(board, request);
         case CircuitKind::PatchAst: return can_patch_ast(board, request);
+        case CircuitKind::RetrieveAssoc: return can_retrieve_assoc(board, request);
+        case CircuitKind::ComposeAnswer: return can_compose_answer(board, request);
     }
     return false;
 }
@@ -531,6 +570,8 @@ CircuitResult CircuitExecutor::apply(CircuitKind kind, Blackboard& board,
         case CircuitKind::NextToken: return do_next_token(board, request);
         case CircuitKind::Verify: return do_verify(board, request);
         case CircuitKind::PatchAst: return do_patch_ast(board, request);
+        case CircuitKind::RetrieveAssoc: return do_retrieve_assoc(board, request);
+        case CircuitKind::ComposeAnswer: return do_compose_answer(board, request);
     }
     return CircuitResult{};
 }
@@ -976,6 +1017,16 @@ bool CircuitExecutor::can_verify(const Blackboard& board,
     if (request.task == TaskKind::Code) {
         return find_patched_ast(board).has_value() && has_tool(board, "compile");
     }
+    if (request.task == TaskKind::Fact) {
+        if (facts_ == nullptr || find_question_node(board, request.focus) == kInvalidNode ||
+            find_state_kind(board, std::string(proto::kFactsRetrieved)) == kInvalidNode) {
+            return false;
+        }
+        const bool evidence_present =
+            find_state_kind(board, std::string(proto::kFactsVerified)) != kInvalidNode;
+        const bool answer_present = last_answer_node(board) != kInvalidNode;
+        return answer_present ? evidence_present : !evidence_present;
+    }
     return false;
 }
 
@@ -991,7 +1042,10 @@ CircuitResult CircuitExecutor::do_verify(Blackboard& board,
         return result;
     }
 
-    if (request.task != TaskKind::Dialog) {
+    const bool fact_evidence =
+        request.task == TaskKind::Fact && verified.answer.empty();
+    if (request.task != TaskKind::Dialog && !verified.answer.empty() &&
+        last_answer_node(board) == kInvalidNode) {
         const NodeId answer = board.add_string_node(NodeType::Answer, verified.answer);
         result.outputs.push_back(answer);
     }
@@ -1002,9 +1056,16 @@ CircuitResult CircuitExecutor::do_verify(Blackboard& board,
         }
         checks += verified.checks[i];
     }
-    std::string value = proto::make_field(proto::kKind, proto::kVerified);
+    std::string value = proto::make_field(
+        proto::kKind, fact_evidence ? proto::kFactsVerified : proto::kVerified);
     proto::set(value, "task", to_string(request.task));
     proto::set(value, "checks", checks);
+    if (fact_evidence) {
+        const auto question = question_text(board, request.focus);
+        if (question.has_value()) {
+            proto::set(value, "question", std::to_string(find_question_node(board, request.focus)));
+        }
+    }
     const NodeId state = board.add_string_node(NodeType::State, value);
     result.outputs.push_back(state);
     return result;
@@ -1098,6 +1159,106 @@ CircuitResult CircuitExecutor::do_patch_ast(Blackboard& board,
     result.applied = true;
     result.outputs.push_back(ast_id);
     result.detail = "patched " + patched_rel.generic_string();
+    return result;
+}
+
+bool CircuitExecutor::can_retrieve_assoc(const Blackboard& board,
+                                         const CircuitRequest& request) const {
+    if (request.task != TaskKind::Fact || facts_ == nullptr) {
+        return false;
+    }
+    if (!question_text(board, request.focus).has_value()) {
+        return false;
+    }
+    return find_state_kind(board, std::string(proto::kFactsRetrieved)) == kInvalidNode;
+}
+
+CircuitResult CircuitExecutor::do_retrieve_assoc(Blackboard& board,
+                                                 const CircuitRequest& request) const {
+    CircuitResult result;
+    if (!can_retrieve_assoc(board, request)) {
+        return result;
+    }
+    const NodeId question_id = find_question_node(board, request.focus);
+    const auto question = question_text(board, request.focus);
+    if (!question.has_value()) {
+        return result;
+    }
+    constexpr int kTopK = 8;
+    const std::vector<RetrievedFact> retrieved = facts_->retrieve(*question, kTopK);
+    std::string joined_nodes;
+    std::string joined_ids;
+    std::vector<NodeId> fact_nodes;
+    for (const RetrievedFact& hit : retrieved) {
+        const NodeId node = find_fact_node(board, hit.id);
+        if (node == kInvalidNode) {
+            continue;
+        }
+        if (!joined_nodes.empty()) {
+            joined_nodes.push_back(',');
+            joined_ids.push_back(',');
+        }
+        joined_nodes += std::to_string(node);
+        joined_ids += std::to_string(hit.id);
+        fact_nodes.push_back(node);
+    }
+    std::string state_value = proto::make_field(proto::kKind, proto::kFactsRetrieved);
+    proto::set(state_value, "question", std::to_string(question_id));
+    proto::set(state_value, "count", std::to_string(fact_nodes.size()));
+    proto::set(state_value, "facts", joined_nodes);
+    proto::set(state_value, "fact_ids", joined_ids);
+    const NodeId state = board.add_string_node(NodeType::State, state_value);
+    board.mark_hot(question_id);
+    result.outputs.push_back(state);
+    for (const NodeId node : fact_nodes) {
+        board.mark_hot(node);
+        result.outputs.push_back(node);
+    }
+    result.applied = true;
+    result.detail = "retrieved " + std::to_string(fact_nodes.size()) +
+                    " fact(s) from BARE memory";
+    return result;
+}
+
+bool CircuitExecutor::can_compose_answer(const Blackboard& board,
+                                         const CircuitRequest& request) const {
+    if (request.task != TaskKind::Fact || facts_ == nullptr) {
+        return false;
+    }
+    const auto question = question_text(board, request.focus);
+    if (!question.has_value()) {
+        return false;
+    }
+    if (find_state_kind(board, std::string(proto::kFactsVerified)) == kInvalidNode ||
+        find_state_kind(board, std::string(proto::kFactsRetrieved)) == kInvalidNode ||
+        last_answer_node(board) != kInvalidNode) {
+        return false;
+    }
+    return !facts_->matching_facts(*question).empty();
+}
+
+CircuitResult CircuitExecutor::do_compose_answer(Blackboard& board,
+                                                 const CircuitRequest& request) const {
+    CircuitResult result;
+    if (!can_compose_answer(board, request)) {
+        return result;
+    }
+    const auto question = question_text(board, request.focus);
+    if (!question.has_value()) {
+        return result;
+    }
+    const std::string answer = facts_->compose_answer(*question);
+    if (answer.empty()) {
+        return result;
+    }
+    const NodeId answer_node = board.add_string_node(NodeType::Answer, answer);
+    const NodeId question_id = find_question_node(board, request.focus);
+    board.mark_hot(question_id);
+    board.mark_hot(answer_node);
+    result.applied = true;
+    result.outputs.push_back(answer_node);
+    result.detail = "composed answer from " +
+                    std::to_string(facts_->matching_facts(*question).size()) + " fact(s)";
     return result;
 }
 

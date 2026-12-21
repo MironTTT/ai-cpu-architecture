@@ -4,6 +4,7 @@
 // trusts the circuit that produced the candidate answer.
 
 #include "blackboard.h"
+#include "facts.h"
 #include "tools.h"
 #include "types.h"
 
@@ -21,15 +22,18 @@ struct VerifyResult {
 
 class Verifier {
 public:
-    explicit Verifier(ToolRunner* tools = nullptr) : tools_(tools) {}
+    explicit Verifier(ToolRunner* tools = nullptr, FactMemory* facts = nullptr)
+        : tools_(tools), facts_(facts) {}
 
     VerifyResult verify(TaskKind task, const Blackboard& board, NodeId focus) const;
     VerifyResult verify_logic(const Blackboard& board, NodeId focus) const;
     VerifyResult verify_dialog(const Blackboard& board, NodeId focus) const;
     VerifyResult verify_code(const Blackboard& board, NodeId focus) const;
+    VerifyResult verify_fact(const Blackboard& board, NodeId focus) const;
 
 private:
     ToolRunner* tools_ = nullptr;
+    FactMemory* facts_ = nullptr;
 };
 
 }  // namespace scc

@@ -17,13 +17,14 @@ struct ToolResult {
 class ToolRunner {
 public:
     explicit ToolRunner(std::filesystem::path root);
+    virtual ~ToolRunner() = default;
 
-    ToolResult ast_find(const std::string& file, const std::string& target) const;
-    ToolResult compile(const std::string& file, const std::string& label) const;
-    ToolResult check_log(const std::string& file, const std::string& target) const;
+    virtual ToolResult ast_find(const std::string& file, const std::string& target) const;
+    virtual ToolResult compile(const std::string& file, const std::string& label) const;
+    virtual ToolResult check_log(const std::string& file, const std::string& target) const;
 
-    const std::filesystem::path& root() const { return root_; }
-    bool python_available() const;
+    virtual const std::filesystem::path& root() const { return root_; }
+    virtual bool python_available() const;
 
 private:
     ToolResult run_python(const std::vector<std::string>& args) const;

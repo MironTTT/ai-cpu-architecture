@@ -4,6 +4,7 @@
 // three circuits per step by priority; this executor applies one.
 
 #include "blackboard.h"
+#include "facts.h"
 #include "tools.h"
 #include "types.h"
 #include "verifier.h"
@@ -26,6 +27,8 @@ enum class CircuitKind : uint8_t {
     NextToken,
     Verify,
     PatchAst,
+    RetrieveAssoc,
+    ComposeAnswer,
 };
 
 struct CircuitSpec {
@@ -59,7 +62,7 @@ struct CircuitResult {
 
 class CircuitExecutor {
 public:
-    explicit CircuitExecutor(ToolRunner* tools = nullptr);
+    explicit CircuitExecutor(ToolRunner* tools = nullptr, FactMemory* facts = nullptr);
 
     const std::vector<CircuitSpec>& specs() const { return specs_; }
     const CircuitSpec& spec(CircuitKind kind) const;
@@ -81,6 +84,8 @@ private:
     bool can_next_token(const Blackboard&, const CircuitRequest&) const;
     bool can_verify(const Blackboard&, const CircuitRequest&) const;
     bool can_patch_ast(const Blackboard&, const CircuitRequest&) const;
+    bool can_retrieve_assoc(const Blackboard&, const CircuitRequest&) const;
+    bool can_compose_answer(const Blackboard&, const CircuitRequest&) const;
 
     CircuitResult do_copy(Blackboard&, const CircuitRequest&) const;
     CircuitResult do_bind_role(Blackboard&, const CircuitRequest&) const;
@@ -93,8 +98,11 @@ private:
     CircuitResult do_next_token(Blackboard&, const CircuitRequest&) const;
     CircuitResult do_verify(Blackboard&, const CircuitRequest&) const;
     CircuitResult do_patch_ast(Blackboard&, const CircuitRequest&) const;
+    CircuitResult do_retrieve_assoc(Blackboard&, const CircuitRequest&) const;
+    CircuitResult do_compose_answer(Blackboard&, const CircuitRequest&) const;
 
     ToolRunner* tools_ = nullptr;
+    FactMemory* facts_ = nullptr;
     Verifier verifier_;
     std::vector<CircuitSpec> specs_;
 };

@@ -19,6 +19,9 @@ inline constexpr std::string_view kDialogDone = "dialog_done";
 inline constexpr std::string_view kDialogVerified = "dialog_verified";
 inline constexpr std::string_view kCodeTask = "code_task";
 inline constexpr std::string_view kVerified = "verified";
+inline constexpr std::string_view kFactTriple = "fact_triple";
+inline constexpr std::string_view kFactsRetrieved = "facts_retrieved";
+inline constexpr std::string_view kFactsVerified = "facts_verified";
 
 std::optional<std::string> get(std::string_view text, std::string_view key);
 std::string get_or(std::string_view text, std::string_view key, std::string_view fallback);

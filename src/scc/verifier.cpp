@@ -68,6 +68,31 @@ std::optional<std::string> state_user(const Blackboard& board, NodeId state_id) 
     return proto::get(*text, "user");
 }
 
+NodeId find_question_node(const Blackboard& board, NodeId focus) {
+    const Node* focused = board.get(focus);
+    if (focused != nullptr && focused->type == NodeType::Question) {
+        return focus;
+    }
+    for (const NodeId id : board.find_nodes(NodeType::Question)) {
+        return id;
+    }
+    return kInvalidNode;
+}
+
+NodeId find_fact_node_by_id(const Blackboard& board, int fact_id) {
+    for (const NodeId id : board.find_nodes(NodeType::Fact)) {
+        const auto text = node_string(board, id);
+        if (!text.has_value()) {
+            continue;
+        }
+        const auto parsed = parse_node_id(proto::get_or(*text, "fact_id", ""));
+        if (parsed.has_value() && static_cast<int>(*parsed) == fact_id) {
+            return id;
+        }
+    }
+    return kInvalidNode;
+}
+
 }  // namespace
 
 VerifyResult Verifier::verify(TaskKind task, const Blackboard& board, NodeId focus) const {
@@ -75,6 +100,7 @@ VerifyResult Verifier::verify(TaskKind task, const Blackboard& board, NodeId foc
         case TaskKind::Dialog: return verify_dialog(board, focus);
         case TaskKind::Logic: return verify_logic(board, focus);
         case TaskKind::Code: return verify_code(board, focus);
+        case TaskKind::Fact: return verify_fact(board, focus);
     }
     return VerifyResult{};
 }
@@ -319,6 +345,71 @@ VerifyResult Verifier::verify_code(const Blackboard& board, NodeId) const {
     result.ok = true;
     result.answer = "log added to " + target + "; compiled";
     result.detail = "AST parser confirmed the log as the first body statement and the compiler accepted the header";
+    return result;
+}
+
+VerifyResult Verifier::verify_fact(const Blackboard& board, NodeId focus) const {
+    VerifyResult result;
+    if (facts_ == nullptr) {
+        result.detail = "fact memory is unavailable";
+        return result;
+    }
+    const NodeId question_id = find_question_node(board, focus);
+    const auto question = node_string(board, question_id);
+    if (!question.has_value()) {
+        result.detail = "question node is missing";
+        return result;
+    }
+    result.checks.push_back("question_parsed=1");
+
+    const NodeId retrieved_id = find_state(board, std::string(proto::kFactsRetrieved));
+    if (retrieved_id == kInvalidNode) {
+        result.detail = "retrieved facts state is missing";
+        return result;
+    }
+    result.checks.push_back("retrieved_state=1");
+
+    const std::vector<int> matching = facts_->matching_facts(*question);
+    if (matching.empty()) {
+        result.detail = "no fact record matches the question";
+        return result;
+    }
+    result.checks.push_back("matching_facts=" + std::to_string(matching.size()));
+    for (const int fact_id : matching) {
+        const NodeId node = find_fact_node_by_id(board, fact_id);
+        if (node == kInvalidNode || !board.is_hot(node)) {
+            result.detail = "retrieved facts do not cover the question";
+            return result;
+        }
+    }
+    result.checks.push_back("facts_hot=1");
+
+    NodeId answer_id = kInvalidNode;
+    for (const NodeId id : board.find_nodes(NodeType::Answer)) {
+        answer_id = id;
+    }
+    if (answer_id == kInvalidNode) {
+        result.ok = true;
+        result.detail = "BARE retrieved facts cover the question; template answer pending";
+        return result;
+    }
+    if (find_state(board, std::string(proto::kFactsVerified)) == kInvalidNode) {
+        result.detail = "verified fact evidence state is missing";
+        return result;
+    }
+    const auto answer = node_string(board, answer_id);
+    if (!answer.has_value() || answer->empty()) {
+        result.detail = "template answer is empty";
+        return result;
+    }
+    if (!facts_->answer_valid(*question, *answer)) {
+        result.detail = "template answer does not match the fact records";
+        return result;
+    }
+    result.checks.push_back("template_answer=1");
+    result.ok = true;
+    result.answer = *answer;
+    result.detail = "BARE facts cover the question and the template answer matches the records";
     return result;
 }
 

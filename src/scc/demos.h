@@ -1,7 +1,10 @@
 #pragma once
-// Three composition demos: dialogue, logic, and a code edit through AST + compiler.
+// Four composition demos: dialogue, logic, a code edit through AST + compiler,
+// and fact questions through BARE memory and template answer assembly.
 
 #include "engine.h"
+#include "facts.h"
+#include "router.h"
 #include "types.h"
 
 #include <filesystem>
@@ -26,6 +29,8 @@ struct DemoTask {
     size_t edges = 0;
 };
 
-std::vector<DemoTask> run_demos(const std::filesystem::path& root);
+std::vector<DemoTask> run_demos(const std::filesystem::path& root,
+                                const Router* router = nullptr,
+                                FactMemory* facts = nullptr);
 
 }  // namespace scc

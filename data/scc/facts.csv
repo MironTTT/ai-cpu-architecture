@@ -1,0 +1,14 @@
+entity,attribute,category,value,unit
+apple,vitamin C,vitamin,4.6,mg/100g
+apple,vitamin K,vitamin,2.2,ug/100g
+apple,fiber,fiber,2.4,g/100g
+apple,sugar,sugar,10.4,g/100g
+banana,vitamin C,vitamin,8.7,mg/100g
+banana,vitamin B6,vitamin,0.4,mg/100g
+banana,fiber,fiber,2.6,g/100g
+banana,potassium,mineral,358,mg/100g
+orange,vitamin C,vitamin,53.2,mg/100g
+orange,fiber,fiber,2.4,g/100g
+spinach,vitamin A,vitamin,469,ug/100g
+spinach,vitamin K,vitamin,483,ug/100g
+spinach,fiber,fiber,2.2,g/100g

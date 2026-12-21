@@ -1,5 +1,8 @@
 #pragma once
 
+#include "router.h"
+
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -13,6 +16,7 @@ struct SelfTestReport {
     void check(bool condition, const std::string& name);
 };
 
-SelfTestReport run_selftests();
+SelfTestReport run_selftests(const std::filesystem::path& root,
+                             const Router* router = nullptr);
 
 }  // namespace scc

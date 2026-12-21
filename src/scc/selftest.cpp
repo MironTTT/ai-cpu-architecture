@@ -3,6 +3,7 @@
 #include "blackboard.h"
 #include "circuits.h"
 #include "engine.h"
+#include "facts.h"
 #include "logic.h"
 #include "protocol.h"
 #include "verifier.h"
@@ -156,14 +157,14 @@ void test_check_count(SelfTestReport& report) {
                  "COUNT: outgoing is_a neighbors");
 }
 
-void test_logic(SelfTestReport& report) {
+void test_logic(SelfTestReport& report, const Router* router) {
     {
         Blackboard board;
-        const NodeId goal = board.add_string_node(NodeType::Goal, "mortal(socrates)?");
-        board.add_string_node(NodeType::Rule, "mortal(X) :- human(X)", false);
+        board.add_string_node(NodeType::Goal, "mortal(socrates)?");
+        const NodeId rule = board.add_string_node(NodeType::Rule, "mortal(X) :- human(X)", false);
         board.add_string_node(NodeType::Fact, "human(socrates)", false);
-        Engine engine(board, nullptr);
-        const SolveResult result = engine.solve(TaskKind::Logic, goal, 32);
+        Engine engine(board, nullptr, nullptr, router);
+        const SolveResult result = engine.solve(TaskKind::Logic, rule, 32);
         report.check(result.solved, "logic: solved");
         report.check(result.answer == "yes: mortal(socrates)", "logic: answer");
         report.check(result.steps.size() == 4, "logic: four circuit steps");
@@ -218,14 +219,144 @@ void test_dialog_verifier(SelfTestReport& report) {
     report.check(!verifier.verify_dialog(board, user).ok, "dialog verifier: rejects wrong template");
 }
 
+void test_router(SelfTestReport& report, const Router* router) {
+    RouterState state;
+    state.active_type = NodeType::Role;
+    state.last_circuit = CircuitKind::BindRole;
+    state.has_last = true;
+    state.last_success = true;
+    const std::vector<double> features = router_features(state);
+    report.check(static_cast<int>(features.size()) == router_input_dim(),
+                 "router: feature vector size");
+    report.check(features[static_cast<size_t>(NodeType::Role)] == 1.0,
+                 "router: active node one-hot");
+    report.check(features[static_cast<size_t>(router_node_types() +
+                                             static_cast<int>(CircuitKind::BindRole))] == 1.0,
+                 "router: last circuit one-hot");
+    report.check(features.back() == 1.0, "router: success flag");
+
+    RouterPolicy policy;
+    policy.init(64, 7);
+    report.check(policy.hidden() == 64 && policy.param_count() > 1000,
+                 "router: parameter count is thousands");
+    const std::vector<CircuitKind> applicable = {CircuitKind::BindRole,
+                                                 CircuitKind::NextToken};
+    const RouterDecision decision = policy.choose(features, applicable, false, 1.0, nullptr);
+    report.check(decision.action == static_cast<int>(CircuitKind::BindRole) ||
+                 decision.action == static_cast<int>(CircuitKind::NextToken),
+                 "router: chooses an applicable circuit");
+    double probability_sum = 0.0;
+    for (const CircuitKind kind : applicable) {
+        probability_sum += decision.probabilities[static_cast<size_t>(kind)];
+    }
+    report.check(probability_sum > 0.99 && probability_sum < 1.01,
+                 "router: masked probabilities sum to one");
+    const std::vector<double> before = policy.weights();
+    policy.accumulate_gradient(features, applicable,
+                               static_cast<CircuitKind>(decision.action), 1.0, 0.0, 1.0);
+    policy.step_adam(0.01, 1);
+    report.check(policy.weights() != before, "router: policy gradient updates weights");
+
+    if (router != nullptr && router->loaded()) {
+        report.check(router->metrics().param_count > 1000,
+                     "router: loaded model has thousands of parameters");
+        report.check(router->metrics().after_solved >= router->metrics().before_solved,
+                     "router: training did not reduce eval solved rate");
+    }
+}
+
+void test_facts(SelfTestReport& report, const std::filesystem::path& root) {
+    FactMemory facts;
+    std::string error;
+    const bool loaded = facts.load_csv((root / "data" / "scc" / "facts.csv").string(), error);
+    report.check(loaded, "facts: CSV loaded");
+    if (!loaded) {
+        return;
+    }
+    report.check(facts.size() >= 10, "facts: record count");
+    const std::vector<RetrievedFact> vitamins =
+        facts.retrieve("What vitamins are in an apple?", 8);
+    report.check(vitamins.size() == 2, "facts: BARE retrieves two apple vitamins");
+    bool zero_distance = !vitamins.empty();
+    for (const RetrievedFact& hit : vitamins) {
+        zero_distance = zero_distance && hit.distance == 0;
+    }
+    report.check(zero_distance, "facts: exact BARE context match");
+    const std::string vitamin_answer = facts.compose_answer("What vitamins are in an apple?");
+    report.check(vitamin_answer ==
+                     "An apple contains vitamin C (4.6 mg/100g) and vitamin K (2.2 ug/100g).",
+                 "facts: template answer lists vitamins");
+    report.check(facts.compose_answer("How much fiber is in an apple?") ==
+                     "An apple contains 2.4 g/100g of fiber.",
+                 "facts: quantity template");
+}
+
+void test_fact_chain(SelfTestReport& report, const std::filesystem::path& root,
+                     const Router* router) {
+    if (router == nullptr) {
+        report.check(false, "fact chain: trained router unavailable");
+        return;
+    }
+    FactMemory facts;
+    std::string error;
+    if (!facts.load_csv((root / "data" / "scc" / "facts.csv").string(), error)) {
+        report.check(false, "fact chain: CSV loaded");
+        return;
+    }
+    Blackboard board;
+    facts.attach_to_board(board, false);
+    const NodeId question =
+        board.add_string_node(NodeType::Question, "What vitamins are in an apple?");
+    Engine engine(board, nullptr, &facts, router);
+    const SolveResult result = engine.solve(TaskKind::Fact, question, 32);
+    report.check(result.solved, "fact chain: solved");
+    report.check(result.answer == facts.compose_answer("What vitamins are in an apple?"),
+                 "fact chain: answer from facts");
+    report.check(result.steps.size() == 4, "fact chain: four circuit steps");
+    const std::vector<std::string> expected = {
+        "RETRIEVE_ASSOC", "VERIFY", "COMPOSE_ANSWER", "VERIFY"};
+    bool chain_ok = result.steps.size() == expected.size();
+    for (size_t i = 0; chain_ok && i < expected.size(); ++i) {
+        chain_ok = result.steps[i].name == expected[i];
+    }
+    report.check(chain_ok, "fact chain: RETRIEVE_ASSOC > VERIFY > COMPOSE_ANSWER > VERIFY");
+    const std::vector<int> matching = facts.matching_facts("What vitamins are in an apple?");
+    bool hot = !matching.empty();
+    for (const int fact_id : matching) {
+        bool found = false;
+        for (const NodeId id : board.find_nodes(NodeType::Fact)) {
+            const Node* node = board.get(id);
+            std::string text;
+            if (node != nullptr && value_as_string(node->value, text) &&
+                proto::get_or(text, "fact_id", "") == std::to_string(fact_id)) {
+                found = board.is_hot(id);
+                break;
+            }
+        }
+        hot = hot && found;
+    }
+    report.check(hot, "fact chain: retrieved facts are hot");
+}
+
 }  // namespace
 
-SelfTestReport run_selftests() {
+SelfTestReport run_selftests(const std::filesystem::path& root, const Router* router) {
+    Router local;
+    const Router* active = router;
+    if (active == nullptr) {
+        std::string error;
+        if (local.load((root / "results" / "scc" / "router.txt").string(), &error)) {
+            active = &local;
+        }
+    }
     SelfTestReport report;
     test_blackboard(report);
     test_copy_and_role(report);
     test_check_count(report);
-    test_logic(report);
+    test_router(report, active);
+    test_facts(report, root);
+    test_fact_chain(report, root, active);
+    test_logic(report, active);
     test_dialog_verifier(report);
     return report;
 }

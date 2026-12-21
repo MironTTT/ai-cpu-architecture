@@ -51,6 +51,7 @@ enum class NodeType : uint8_t {
     Answer,
     Tool,
     State,
+    Question,
 };
 
 enum class EdgeType : uint8_t {
