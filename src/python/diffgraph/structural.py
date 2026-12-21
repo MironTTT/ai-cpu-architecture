@@ -20,7 +20,7 @@ def ripple_adder(n_bits: int = 8) -> HardGraph:
     t=a^b, s=t^carry, carry=(a&b)|(t&carry). All 2+5*(n_bits-1) nodes are binary.
     """
     if n_bits < 1:
-        raise ValueError("n_bits должен быть >= 1")
+        raise ValueError("n_bits must be >= 1")
 
     n_inputs = 2 * n_bits
     ops: list[str] = []

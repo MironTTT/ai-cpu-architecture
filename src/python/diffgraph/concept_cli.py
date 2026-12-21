@@ -30,33 +30,33 @@ DEFAULT_NODES = {"logic1": 6, "logic2": 8}
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="python -m diffgraph.concept_cli",
-        description="Обучение концепт-графа (векторы концептов) и экспорт для C++.",
+        description="Train a concept graph on concept vectors and export it for C++.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--task", action="append", default=None,
-                   help=f"какая задача: {', '.join(sorted(CONCEPT_TASKS))}")
-    p.add_argument("--all", action="store_true", help="обе задачи")
+                   help=f"which task: {', '.join(sorted(CONCEPT_TASKS))}")
+    p.add_argument("--all", action="store_true", help="both tasks")
     p.add_argument("--nodes", type=int, default=None,
-                   help="узлов в графе (по умолчанию 6 для logic1, 8 для logic2)")
+                   help="graph nodes (default 6 for logic1, 8 for logic2)")
     p.add_argument("--width", type=int, default=None,
-                   help="ширина вектора концепта, степень двойки (по умолчанию 16)")
+                   help="concept vector width, a power of two (default 16)")
     p.add_argument("--ops", choices=("soft", "bind"), default="soft",
-                   help="базис: soft — BIND/BLEND/NEG/GATE/COPY; bind — только BIND/NEG")
-    p.add_argument("--steps", type=int, default=1000, help="шагов обучения на рестарт")
-    p.add_argument("--restarts", type=int, default=6, help="число рестартов")
-    p.add_argument("--lr", type=float, default=0.08, help="скорость обучения")
+                   help="basis: soft = BIND/BLEND/NEG/GATE/COPY; bind = BIND/NEG only")
+    p.add_argument("--steps", type=int, default=1000, help="training steps per restart")
+    p.add_argument("--restarts", type=int, default=6, help="number of restarts")
+    p.add_argument("--lr", type=float, default=0.08, help="learning rate")
     p.add_argument("--batch", type=int, default=128,
-                   help="строк каждого класса в батче (половина положительных)")
+                   help="rows per class in a batch (half positive)")
     p.add_argument("--refine", type=int, default=60,
-                   help="шагов дискретной добивки (0 = выключить)")
+                   help="discrete refinement steps (0 = off)")
     p.add_argument("--no-curriculum", action="store_true",
-                   help="не использовать учебную программу для цепочек")
-    p.add_argument("--seed", type=int, default=0, help="начальное зерно")
-    p.add_argument("--out-dir", type=Path, default=GRAPHS_DIR, help="куда сохранять графы")
-    p.add_argument("--json", action="store_true", help="записать сводку в results/")
+                   help="do not use the curriculum for chains")
+    p.add_argument("--seed", type=int, default=0, help="random seed")
+    p.add_argument("--out-dir", type=Path, default=GRAPHS_DIR, help="output directory for graphs")
+    p.add_argument("--json", action="store_true", help="write the summary to results/")
     p.add_argument("--demo", action="store_true",
-                   help="показать вывод по-русски на обученных графах")
-    p.add_argument("--quiet", action="store_true", help="без лога шагов")
+                   help="run the Socrates demo on trained graphs")
+    p.add_argument("--quiet", action="store_true", help="suppress the step log")
     return p.parse_args(argv)
 
 
@@ -64,7 +64,7 @@ def make_task(name: str, width: int | None) -> ConceptTask:
     task = get_concept_task(name)
     if width is not None and width != task.width:
         if width < 4 or width & (width - 1):
-            raise SystemExit(f"ширина должна быть степенью двойки >= 4, получено {width}")
+            raise SystemExit(f"width must be a power of two >= 4, got {width}")
         task = replace(task, width=width, n_concepts=width - 1)
     return task
 
@@ -77,7 +77,7 @@ def print_table(result, max_rows: int = 8) -> None:
         np.nonzero(ds.y >= 0.5)[0][: max_rows // 2],
         np.nonzero(ds.y < 0.5)[0][: max_rows // 2],
     ))
-    print(f"      {'вид':<10} {'глубина':>7}  {'ожид':>5}  {'получ':>6}  {'реш':>3}")
+    print(f"      {'kind':<10} {'depth':>7}  {'want':>5}  {'got':>6}  {'ok':>3}")
     for i in idx:
         want = ds.y[i]
         got = pred[i]
@@ -88,34 +88,34 @@ def print_table(result, max_rows: int = 8) -> None:
             f"{'ok' if ok else 'FAIL':>3}"
         )
     n_fail = int(((pred >= 0.5) != (ds.y >= 0.5)).sum())
-    print(f"      ... всего строк {ds.n_rows}, ошибок решений: {n_fail}")
+    print(f"      ... total rows {ds.n_rows}, decision errors: {n_fail}")
 
 
 def report(task: ConceptTask, result, out_dir: Path) -> dict:
     graph = result.graph
     score = result.score
 
-    print(f"\n  Найденная структура ({graph.n_nodes} узлов, "
-          f"{graph.n_nodes + graph.n_channels} слотов, ширина {graph.width}):")
+    print(f"\n  Found structure ({graph.n_nodes} nodes, "
+          f"{graph.n_nodes + graph.n_channels} slots, width {graph.width}):")
     for line in graph.text().splitlines():
         print(f"      {line}")
 
-    print("\n  Примеры (вся таблица проверена целиком):")
+    print("\n  Examples (the full table was checked):")
     print_table(result)
 
     ds_full = task.rows("full")
     sum_x, sum_y = ds_full.checksums()
-    print(f"\n  Таблица: {ds_full.n_rows} строк, {ds_full.n_channels} каналов × "
-          f"{ds_full.width}. Контрольные суммы (C++ печатает те же): "
+    print(f"\n  Table: {ds_full.n_rows} rows, {ds_full.n_channels} channels x "
+          f"{ds_full.width}. Checksums (C++ prints the same): "
           f"x = {sum_x:.4f}, y = {sum_y:.4f}")
 
-    print(f"\n  Точность решений на всех {score.n} строках: "
+    print(f"\n  Decision accuracy on all {score.n} rows: "
           f"{score.accuracy * 100:.4f}%  ({score.correct}/{score.n})")
-    print(f"  Средняя ошибка уверенности: {score.mae:.8f}   "
-          f"максимальная: {score.max_err:.8f}")
-    print(f"  После чистого градиента: {result.acc_gradient * 100:.2f}%  "
-          f"(уверенность {result.mae_gradient:.6f}); "
-          f"добивка: {'да' if result.refined else 'нет'}")
+    print(f"  Mean confidence error: {score.mae:.8f}   "
+          f"max: {score.max_err:.8f}")
+    print(f"  After gradient only: {result.acc_gradient * 100:.2f}%  "
+          f"(confidence {result.mae_gradient:.6f}); "
+          f"refinement: {'yes' if result.refined else 'no'}")
 
     solved = score.correct == score.n and score.mae < 1e-4
     name = f"{task.name}.json" if solved else f"{task.name}.unsolved.json"
@@ -131,10 +131,10 @@ def report(task: ConceptTask, result, out_dir: Path) -> dict:
         "seed": result.config.seed,
     })
     graph.save(path)
-    print(f"  Экспорт: {path}")
+    print(f"  Export: {path}")
     if not solved:
-        print(f"  ВНИМАНИЕ: задача не решена — сохранено как {name},")
-        print(f"            прежний {task.name}.json не тронут.")
+        print(f"  WARNING: task not solved; saved as {name},")
+        print(f"            previous {task.name}.json left untouched.")
 
     summary = result.summary()
     summary["export"] = str(path)
@@ -146,21 +146,21 @@ def report(task: ConceptTask, result, out_dir: Path) -> dict:
 #: (0 = neutral). The graph itself only ever sees vectors.
 LEXICON: dict[int, str] = {
     0: "·",
-    1: "человек",
-    2: "смертный",
-    3: "грек",
-    4: "философ",
-    5: "собака",
-    6: "животное",
-    7: "млекопитающее",
-    8: "дышит",
-    9: "разумный",
-    10: "гражданин",
-    11: "афинянин",
-    12: "учитель",
-    13: "ученик",
-    14: "мудрый",
-    15: "живой",
+    1: "man",
+    2: "mortal",
+    3: "greek",
+    4: "philosopher",
+    5: "dog",
+    6: "animal",
+    7: "mammal",
+    8: "breathes",
+    9: "rational",
+    10: "citizen",
+    11: "athenian",
+    12: "teacher",
+    13: "student",
+    14: "wise",
+    15: "alive",
 }
 
 
@@ -198,7 +198,7 @@ def run_demo(out_dir: Path) -> int:
     one = out_dir / "logic1.json"
     two = out_dir / "logic2.json"
     if not one.exists():
-        print(f"Нет обученного графа {one}. Сначала: "
+        print(f"No trained graph {one}. First run: "
               f"python -m diffgraph.concept_cli --task logic1")
         return 2
 
@@ -214,45 +214,45 @@ def run_demo(out_dir: Path) -> int:
 
     # 1. Modus Ponens: all men are mortal; Socrates is a man.
     add("MP", _channels_one(t1, cb, 1, (1, 2), 2, 1.0, 1.0),
-        "Сократ смертен (1.00)", True)
+        "Socrates is mortal (1.00)", True)
     # 2. Same inference with partial confidences.
     add("MP 0.9×0.9", _channels_one(t1, cb, 1, (1, 2), 2, 0.9, 0.9),
-        "Сократ смертен (0.81)", True)
+        "Socrates is mortal (0.81)", True)
     # 3. Modus Tollens: Socrates is not mortal -> he is not a man.
     add("MT", _channels_one(t1, cb, 2, (1, 2), 1, 0.8, 1.0,
                             neg_fact=True, neg_query=True),
-        "Сократ не человек (0.80)", True)
+        "Socrates is not a man (0.80)", True)
     # 4. Negative: "man" does not imply "Greek".
-    add("не следует", _channels_one(t1, cb, 1, (1, 2), 3, 1.0, 1.0),
-        "Сократ грек (0.00)", False)
+    add("does not follow", _channels_one(t1, cb, 1, (1, 2), 3, 1.0, 1.0),
+        "Socrates is Greek (0.00)", False)
 
     x = np.stack(rows)
     y = g1.confidence(x)
     print("\n" + "=" * 70)
-    print("  ДЕМО: концепт-пространство, обученный граф logic1")
+    print("  DEMO: concept space, trained logic1 graph")
     print("=" * 70)
     for name, got, note, want in zip(labels, y, notes, wants):
         ok = (got >= 0.5) == want
-        print(f"  {name:<12} уверенность {got:5.3f}   ожидалось: {note:<24} "
+        print(f"  {name:<14} confidence {got:5.3f}   expected: {note:<28} "
               f"{'ok' if ok else 'FAIL'}")
 
     if two.exists():
         t2 = get_concept_task("logic2")
         g2 = HardConceptGraph.load(two)
         print("\n" + "=" * 70)
-        print("  ДЕМО: цепочка из двух правил (logic2)")
+        print("  DEMO: two-rule chain (logic2)")
         print("=" * 70)
         # All Greeks are men; all men are mortal; Socrates is a Greek.
         chain = _channels_two(t2, cb, 3, (3, 1), (1, 2), 2, 0.9, 0.9, 0.9)
         got = g2.confidence(chain[None])[0]
-        print(f"  грек -> человек -> смертный: уверенность {got:5.3f}  "
-              f"(ожидалось 0.729)")
+        print(f"  greek -> man -> mortal: confidence {got:5.3f}  "
+              f"(expected 0.729)")
         wrong = _channels_two(t2, cb, 3, (3, 1), (1, 5), 2, 1.0, 1.0, 1.0)
         got = g2.confidence(wrong[None])[0]
-        print(f"  грек -> человек -> собака:   уверенность {got:5.3f}  "
-              f"(ожидалось 0.000)")
+        print(f"  greek -> man -> dog:    confidence {got:5.3f}  "
+              f"(expected 0.000)")
 
-    print("\n  Словарь концептов:", ", ".join(
+    print("\n  Concept lexicon:", ", ".join(
         f"{i}={w}" for i, w in LEXICON.items() if w != "·"))
     return 0
 
@@ -274,13 +274,13 @@ def main(argv: list[str] | None = None) -> int:
     tasks = [make_task(n, args.width) for n in names]
 
     print("=" * 70)
-    print("  КОНЦЕПТ-ГРАФ — структура из векторов, а не из битов")
+    print("  CONCEPT GRAPH: structure from vectors, not bits")
     print("=" * 70)
-    print(f"  torch {torch.__version__}, потоков: {torch.get_num_threads()}")
-    print(f"  базис: {args.ops}, ширина: {tasks[0].width}, "
-          f"шагов: {args.steps}, рестартов: {args.restarts}")
-    print(f"  учебная программа: "
-          f"{'нет' if args.no_curriculum else 'да'}")
+    print(f"  torch {torch.__version__}, threads: {torch.get_num_threads()}")
+    print(f"  basis: {args.ops}, width: {tasks[0].width}, "
+          f"steps: {args.steps}, restarts: {args.restarts}")
+    print(f"  curriculum: "
+          f"{'no' if args.no_curriculum else 'yes'}")
 
     summaries: dict[str, dict] = {}
     t_all = time.perf_counter()
@@ -302,21 +302,21 @@ def main(argv: list[str] | None = None) -> int:
         train_ds = task.rows("train")
         full_ds = task.rows("full")
         print(f"\n{'=' * 70}")
-        print(f"  Задача: {task.name} — {task.description}")
-        print(f"  каналов {task.n_channels} × ширина {task.width} = "
-              f"{task.n_inputs} входов, выход 1 (уверенность)")
-        print(f"  строк: обучение {train_ds.n_rows}, контроль {full_ds.n_rows}")
-        print(f"  узлов {cfg.n_nodes}, операций {args.ops}")
+        print(f"  Task: {task.name}: {task.description}")
+        print(f"  channels {task.n_channels} x width {task.width} = "
+              f"{task.n_inputs} inputs, 1 output (confidence)")
+        print(f"  rows: train {train_ds.n_rows}, full {full_ds.n_rows}")
+        print(f"  nodes {cfg.n_nodes}, operations {args.ops}")
         print(f"{'=' * 70}")
 
         t0 = time.perf_counter()
         result = train_concept(task, cfg, full=full_ds, train=train_ds)
-        print(f"  обучение заняло {time.perf_counter() - t0:.2f} c")
+        print(f"  training took {time.perf_counter() - t0:.2f} s")
         summaries[task.name] = report(task, result, args.out_dir)
 
     total = time.perf_counter() - t_all
     print(f"\n{'=' * 70}")
-    print(f"  Готово за {total:.2f} c")
+    print(f"  Finished in {total:.2f} s")
     print(f"{'=' * 70}")
 
     if args.json:
@@ -347,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                        encoding="utf-8")
-        print(f"  Сводка: {out}")
+        print(f"  Summary: {out}")
 
     all_ok = all(s["solved"] for s in summaries.values())
     return 0 if all_ok else 1

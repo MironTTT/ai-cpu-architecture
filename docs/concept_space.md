@@ -33,15 +33,15 @@ logic2:  n0 = BIND(rule1, fact);  n1 = BIND(n0, rule2)
 
 ## Socrates demo
 
-The Python CLI prints Russian labels; the transcript is reproduced verbatim.
+The Python CLI prints English labels; the transcript is reproduced verbatim.
 
 ```text
-MP           уверенность 1.000   ожидалось 1.00   ok
-MP 0.9×0.9   уверенность 0.810   ожидалось 0.81   ok
-MT           уверенность 0.800   ожидалось 0.80   ok
-не следует   уверенность 0.000   ожидалось 0.00   ok
-грек → человек → смертный: 0.729  (ожидалось 0.729)
-грек → человек → собака:   0.000  (ожидалось 0.000)
+MP             confidence 1.000   expected: Socrates is mortal (1.00)    ok
+MP 0.9×0.9     confidence 0.810   expected: Socrates is mortal (0.81)    ok
+MT             confidence 0.800   expected: Socrates is not a man (0.80) ok
+does not follow confidence 0.000   expected: Socrates is Greek (0.00)     ok
+greek -> man -> mortal: confidence 0.729  (expected 0.729)
+greek -> man -> dog:    confidence 0.000  (expected 0.000)
 ```
 
 ## Findings

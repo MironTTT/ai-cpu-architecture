@@ -109,7 +109,7 @@ class DifferentiableGraph(nn.Module):
         names = tuple(op_names) if op_names else HARD_OPS
         unknown = [n for n in names if n not in ALL_OPS]
         if unknown:
-            raise ValueError(f"неизвестные операции: {unknown}")
+            raise ValueError(f"unknown operations: {unknown}")
         self.op_names = names
         self.n_ops = len(names)
         self.register_buffer(

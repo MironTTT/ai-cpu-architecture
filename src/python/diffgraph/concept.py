@@ -39,7 +39,7 @@ class Codebook:
 
     def __post_init__(self) -> None:
         if self.width < 2 or self.width & (self.width - 1):
-            raise ValueError(f"ширина должна быть степенью двойки, получено {self.width}")
+            raise ValueError(f"width must be a power of two, got {self.width}")
         # Matrix is built once: rows are requested tens of thousands of times.
         par = _parity_table(self.width)
         idx = np.arange(self.width, dtype=np.int64)
@@ -146,8 +146,8 @@ class LogicOne(ConceptTask):
     channels: tuple[str, ...] = ("fact", "rule", "query", "identity", "distractor")
     query_channel: int = 2
     description: str = (
-        "один шаг дедукции: Modus Ponens и Modus Tollens с уверенностями; "
-        "вход — векторы концептов, выход — уверенность вывода"
+        "one deduction step: Modus Ponens and Modus Tollens with confidences; "
+        "input: concept vectors, output: inference confidence"
     )
 
     def _enumerate(self, cb: Codebook):
@@ -214,8 +214,8 @@ class LogicTwo(ConceptTask):
     )
     query_channel: int = 3
     description: str = (
-        "два шага дедукции: цепочка A → B → C; короткая цепь кодируется "
-        "нейтральным концептом во втором правиле"
+        "two deduction steps: chain A -> B -> C; a short chain is encoded "
+        "by a neutral concept in the second rule"
     )
     depth: int = 2
     #: Three confidences would give 0.75^3 = 0.42 < 0.5, so the chain grid is
@@ -379,8 +379,8 @@ def get_concept_task(name: str) -> ConceptTask:
         return CONCEPT_TASKS[name]
     except KeyError:
         raise SystemExit(
-            f"Неизвестная концепт-задача: {name!r}. "
-            f"Доступны: {', '.join(sorted(CONCEPT_TASKS))}"
+            f"Unknown concept task: {name!r}. "
+            f"Available: {', '.join(sorted(CONCEPT_TASKS))}"
         ) from None
 
 

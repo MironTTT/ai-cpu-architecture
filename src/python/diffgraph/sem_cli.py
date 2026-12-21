@@ -55,35 +55,35 @@ COMMON = dict(tau_start=3.0, hard_start=0.6, lr=0.05, batch=128)
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="python -m diffgraph.sem_cli",
-        description="Семантическое концепт-пространство: GloVe -> VSA -> C++.",
+        description="Semantic concept space: GloVe -> VSA -> C++.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("cmd", choices=("build", "neighbours", "train", "demo"),
-                   help="build — кодбук; neighbours — соседи слова; "
-                        "train — обучить и выгрузить; demo — примеры")
-    p.add_argument("--dim", type=int, default=DEFAULT_DIM, help="размерность GloVe")
-    p.add_argument("--width", type=int, default=512, help="ширина VSA-вектора")
+                   help="build: codebook; neighbours: nearest words; "
+                        "train: train and export; demo: examples")
+    p.add_argument("--dim", type=int, default=DEFAULT_DIM, help="GloVe dimension")
+    p.add_argument("--width", type=int, default=512, help="VSA vector width")
     p.add_argument("--quantize", choices=("dense", "bipolar"), default="dense",
-                   help="dense — нормированные, bipolar — знак (±1)")
-    p.add_argument("--words", type=int, default=DEFAULT_VOCAB, help="слов в лексиконе")
+                   help="dense: normalized, bipolar: sign (±1)")
+    p.add_argument("--words", type=int, default=DEFAULT_VOCAB, help="lexicon words")
     p.add_argument("--task", action="append", default=None,
-                   help=f"какая задача: {', '.join(TASKS)}")
-    p.add_argument("--all", action="store_true", help="все задачи")
+                   help=f"which task: {', '.join(TASKS)}")
+    p.add_argument("--all", action="store_true", help="all tasks")
     p.add_argument("--ablate", choices=("shuf", "rand", "both"), default=None,
-                   help="контрольный опыт: векторы перемешаны (shuf) или случайны (rand)")
-    p.add_argument("--steps", type=int, default=None, help="шагов на рестарт")
-    p.add_argument("--restarts", type=int, default=None, help="рестартов")
-    p.add_argument("--nodes", type=int, default=None, help="узлов в графе")
-    p.add_argument("--refine", type=int, default=0, help="шагов дискретной добивки")
-    p.add_argument("--seed", type=int, default=0, help="зерно ГПСЧ")
-    p.add_argument("--word", default="dog", help="слово для neighbours")
-    p.add_argument("--k", type=int, default=8, help="сколько соседей показать")
-    p.add_argument("--graph", default=None, help="путь к JSON графа для demo")
-    p.add_argument("--rows", type=int, default=8, help="сколько примеров в demo")
-    p.add_argument("--out-dir", default=None, help="куда писать графы")
-    p.add_argument("--json", action="store_true", help="писать сводку в results/")
-    p.add_argument("--no-write", action="store_true", help="не писать файлы")
-    p.add_argument("--quiet", action="store_true", help="не печатать ход обучения")
+                   help="control experiment: vectors shuffled (shuf) or random (rand)")
+    p.add_argument("--steps", type=int, default=None, help="steps per restart")
+    p.add_argument("--restarts", type=int, default=None, help="restarts")
+    p.add_argument("--nodes", type=int, default=None, help="graph nodes")
+    p.add_argument("--refine", type=int, default=0, help="discrete refinement steps")
+    p.add_argument("--seed", type=int, default=0, help="random seed")
+    p.add_argument("--word", default="dog", help="word for neighbours")
+    p.add_argument("--k", type=int, default=8, help="number of neighbours to show")
+    p.add_argument("--graph", default=None, help="path to the graph JSON for demo")
+    p.add_argument("--rows", type=int, default=8, help="number of examples in demo")
+    p.add_argument("--out-dir", default=None, help="output directory for graphs")
+    p.add_argument("--json", action="store_true", help="write the summary to results/")
+    p.add_argument("--no-write", action="store_true", help="do not write files")
+    p.add_argument("--quiet", action="store_true", help="suppress the training log")
     return p.parse_args(argv)
 
 
@@ -93,19 +93,19 @@ def kind_of(args: argparse.Namespace, variant: str = "none") -> str:
 
 
 def print_space(space) -> dict:
-    print(f"  Кодбук: {space.kind}, ширина {space.width}")
-    print(f"    слов: {space.n_words}  (первые 500 — слова этапа 6, их индексы "
-          f"совпадают, иначе поехали бы все таблицы)")
-    print(f"    ролей: {space.n_roles}  ->  {', '.join(space.role_names())}")
-    print(f"    размерность GloVe: {space.dim}, выброшено главных компонент: "
+    print(f"  Codebook: {space.kind}, width {space.width}")
+    print(f"    words: {space.n_words}  (the first 500 are stage 6 words; their indices "
+          f"match, otherwise all tables would shift)")
+    print(f"    roles: {space.n_roles}  ->  {', '.join(space.role_names())}")
+    print(f"    GloVe dimension: {space.dim}, leading components removed: "
           f"{space.drop_pcs}")
-    print(f"    масштаб строк: слово {np.linalg.norm(space.words()[0]):.2f} "
-          f"(=√{space.width}), роль {np.linalg.norm(space.role('subj')):.2f}, "
-          f"нейтральный {np.linalg.norm(space.neutral()):.2f}")
+    print(f"    row scale: word {np.linalg.norm(space.words()[0]):.2f} "
+          f"(=sqrt({space.width})), role {np.linalg.norm(space.role('subj')):.2f}, "
+          f"neutral {np.linalg.norm(space.neutral()):.2f}")
     r = space.retention
-    print(f"    сохранение геометрии: corr(cos)={r.get('corr', 0):.4f}, "
+    print(f"    geometry retention: corr(cos)={r.get('corr', 0):.4f}, "
           f"NN@1={100 * r.get('nn', 0):.1f}%, "
-          f"средний косинус пары {r.get('mean_cos', 0):+.4f}")
+          f"mean pairwise cosine {r.get('mean_cos', 0):+.4f}")
     print()
     return {"kind": space.kind, "dim": space.dim, "width": space.width,
             "n_words": space.n_words, "quantize": space.quantize,
@@ -114,14 +114,14 @@ def print_space(space) -> dict:
 
 def cmd_build(args) -> int:
     print("=" * 70)
-    print("  SEMANTIC CONCEPT SPACE — сборка кодбука (этап 7)")
+    print("  SEMANTIC CONCEPT SPACE: codebook build (stage 7)")
     print("=" * 70)
     print()
     space = get_semantic_space(kind_of(args), args.width)
     info = print_space(space)
     probes = ("dog", "cat", "wolf", "king", "queen", "throne", "paris", "france",
               "table", "wood", "meat", "eat", "hospital", "doctor")
-    print(f"  Ближайшие слова (косинус по кодбуку, не по GloVe):")
+    print(f"  Nearest words (cosine in the codebook, not in GloVe):")
     for w in probes:
         try:
             nb = space.neighbours(w, 5)
@@ -132,13 +132,13 @@ def cmd_build(args) -> int:
     if args.quantize == "dense":
         b = get_semantic_space(kind_of(args).replace("dense", "bipolar"), args.width)
         rb, rd = b.retention, space.retention
-        print(f"  Сравнение квантований (ширина {space.width}):")
+        print(f"  Quantization comparison (width {space.width}):")
         print(f"    dense    corr {rd.get('corr', 0):.4f}  NN@1 {100 * rd.get('nn', 0):.1f}%")
         print(f"    bipolar  corr {rb.get('corr', 0):.4f}  NN@1 {100 * rb.get('nn', 0):.1f}%")
-        print("    (bipolar возвращает точную ±1-алгебру, но теряет часть геометрии —")
-        print("     это измерено, а не заявлено)")
+        print("    (bipolar restores exact ±1 algebra but loses some geometry,")
+        print("     which is measured, not assumed)")
         print()
-    print(f"  Файл кодбука: {space_path(kind_of(args), args.width)}")
+    print(f"  Codebook file: {space_path(kind_of(args), args.width)}")
     print()
     return 0
 
@@ -158,37 +158,37 @@ def cmd_neighbours(args) -> int:
 def print_task_header(task, ds) -> None:
     sx, sy = ds.checksums()
     n_clause = task.n_clauses
-    print(f"  Задача {task.name}:")
-    print(f"    каналов: {ds.n_channels} ({', '.join(task.channels)})")
-    print(f"    строк: {ds.n_rows}  (суперпозиция: {n_clause} утверждени"
-          f"{'е' if n_clause == 1 else 'я'} в строке)")
-    print(f"    значения: [{ds.x.min():.1f}, {ds.x.max():.1f}]")
-    print(f"    контрольные суммы: x = {sx:.4f}, y = {sy:.4f}  "
-          f"(те же числа печатает C++)")
+    print(f"  Task {task.name}:")
+    print(f"    channels: {ds.n_channels} ({', '.join(task.channels)})")
+    print(f"    rows: {ds.n_rows}  (superposition: {n_clause} assertion"
+          f"{'' if n_clause == 1 else 's'} per row)")
+    print(f"    values: [{ds.x.min():.1f}, {ds.x.max():.1f}]")
+    print(f"    checksums: x = {sx:.4f}, y = {sy:.4f}  "
+          f"(C++ prints the same numbers)")
     if ds.exclude is not None:
-        print(f"    из ответов исключаются входы аналогии — {ds.exclude.shape[1]} "
-              f"слова на строку (иначе ответом был бы сам A)")
+        print(f"    analogy inputs are excluded from answers: {ds.exclude.shape[1]} "
+              f"words per row (otherwise A itself would be the answer)")
     print()
 
 
 def print_result(res, analysis: dict) -> None:
     g = res.graph
-    print(f"  Структура (найдена градиентом, не написана руками):")
+    print(f"  Structure (found by gradient, not hand-written):")
     for line in g.text().splitlines():
         print(f"    {line}")
     print()
-    print(f"    узлов: {g.n_nodes}, параметров: 0 (узлы выбирают операцию, весов нет)")
-    print(f"    сошлось за {res.seconds:.1f} c, рестартов: {res.config.restarts}, "
-          f"базис: {res.config.ops}")
+    print(f"    nodes: {g.n_nodes}, parameters: 0 (nodes choose an operation; there are no weights)")
+    print(f"    converged in {res.seconds:.1f} s, restarts: {res.config.restarts}, "
+          f"basis: {res.config.ops}")
     print()
-    print(f"    точность: {analysis['accuracy'] * 100:6.2f}%  "
+    print(f"    accuracy: {analysis['accuracy'] * 100:6.2f}%  "
           f"({analysis['correct']}/{analysis['rows']})")
-    print(f"    косинус правильного слова: {analysis['mean_cos']:.4f}")
-    print(f"    отрыв от второго слова:    мин {analysis['min_margin']:+.4f}, "
-          f"медиана {analysis['median_margin']:+.4f}")
+    print(f"    cosine of the correct word: {analysis['mean_cos']:.4f}")
+    print(f"    margin to the second word: min {analysis['min_margin']:+.4f}, "
+          f"median {analysis['median_margin']:+.4f}")
     if analysis["accuracy"] < 1.0:
-        print("    (не 100% — это нормально для аналогий: там потолок задаёт")
-        print("     геометрия GloVe, а не алгебра; см. docs/semantic_space.md)")
+        print("    (not 100% is normal for analogies: the ceiling is set")
+        print("     by GloVe geometry, not algebra; see docs/semantic_space.md)")
     print()
 
 
@@ -196,8 +196,8 @@ def print_demo(task, ds, graph, rows: int = 8) -> None:
     lex = task.lexicon
     pred, cos = graph.predict(ds.x, exclude=ds.exclude)
     idx = np.arange(min(rows, ds.n_rows))
-    print(f"  Примеры (ответ ищется среди {task.n_words} слов):")
-    print(f"    {'запрос':34s} {'ожидание':12s} {'ответ':12s} {'cos':>6s} {'отрыв':>7s}")
+    print(f"  Examples (answer searched among {task.n_words} words):")
+    print(f"    {'query':34s} {'expected':12s} {'answer':12s} {'cos':>6s} {'margin':>7s}")
     for i in idx:
         y = int(ds.y[i])
         p = int(pred[i])
@@ -284,8 +284,8 @@ def run_task(args, name: str, kind: str, out_dir: Path | None) -> dict:
     print_result(res, analysis)
     if name == "analogy" and ds.exclude is not None:
         no_ex = res.graph.evaluate(ds.x, ds.y, None)
-        print(f"    без исключения входов: {no_ex.accuracy * 100:6.2f}% — то есть")
-        print("    без этой оговорки задача измеряла бы «похоже ли A на саму себя»")
+        print(f"    without excluding inputs: {no_ex.accuracy * 100:6.2f}%")
+        print("    (without that rule the task would measure whether A is similar to itself)")
         print()
     if args.cmd == "train" and name in ("facts1", "analogy"):
         print_demo(task, ds, res.graph, args.rows)
@@ -293,7 +293,7 @@ def run_task(args, name: str, kind: str, out_dir: Path | None) -> dict:
     export = None
     if out_dir is not None:
         export = str(export_graph(task, ds, res, cfg, analysis, kind))
-        print(f"    граф записан: {export}")
+        print(f"    graph written: {export}")
         print()
 
     return {
@@ -320,7 +320,7 @@ def run_task(args, name: str, kind: str, out_dir: Path | None) -> dict:
 
 def cmd_train(args) -> int:
     print("=" * 70)
-    print("  SEMANTIC CONCEPT SPACE — обучение (этап 7)")
+    print("  SEMANTIC CONCEPT SPACE: training (stage 7)")
     print("=" * 70)
     print()
     kind = kind_of(args)
@@ -343,7 +343,7 @@ def cmd_train(args) -> int:
         for var in variants:
             vkind = kind_of(args, var)
             for name in names:
-                print(f"  --- абляция {var}: {name} ---")
+                print(f"  --- ablation {var}: {name} ---")
                 r = run_task(args, name, vkind, None)
                 ablations[f"{var}/{name}"] = {
                     "task": name, "variant": var, "accuracy": r["accuracy"],
@@ -354,20 +354,20 @@ def cmd_train(args) -> int:
     total = time.perf_counter() - started
     solved = [n for n, r in results.items() if r["solved"]]
     print("=" * 70)
-    print(f"  ИТОГ: {len(results)} задач за {total:.1f} c; "
-          f"100% на {len(solved)} из {len(results)}")
+    print(f"  TOTAL: {len(results)} tasks in {total:.1f} s; "
+          f"100% on {len(solved)} of {len(results)}")
     print("=" * 70)
     print()
-    print(f"  {'задача':9s} {'узлов':>6s} {'строк':>7s} {'точность':>9s} "
-          f"{'cos':>7s} {'отрыв':>8s} {'c':>6s}")
+    print(f"  {'task':9s} {'nodes':>6s} {'rows':>7s} {'accuracy':>9s} "
+          f"{'cos':>7s} {'margin':>8s} {'s':>6s}")
     for name, r in results.items():
         print(f"  {name:9s} {r['nodes']:6d} {r['rows']:7d} "
               f"{r['accuracy'] * 100:8.2f}% {r['mean_cos']:7.4f} "
               f"{r['min_margin']:+8.4f} {r['seconds']:6.1f}")
     print()
     if ablations:
-        print("  Контрольный опыт (тот же граф, другие векторы):")
-        print(f"    {'вариант/задача':24s} {'точность':>9s} {'cos':>7s}")
+        print("  Control experiments (same graph, different vectors):")
+        print(f"    {'variant/task':24s} {'accuracy':>9s} {'cos':>7s}")
         for key, r in ablations.items():
             print(f"    {key:24s} {r['accuracy'] * 100:8.2f}% {r['mean_cos']:7.4f}")
         print()
@@ -383,21 +383,21 @@ def cmd_train(args) -> int:
             # The verdict needs both variants to hurt: a single collapse means
             # the fit failed (chain under shuf: 100% -> 3.68% at cos 0.06).
             if all(abs(drop) > 0.02 for _, _, drop in rows):
-                drops = ", ".join(f"{var} −{drop * 100:.1f} п.п." for var, _, drop in rows)
-                print(f"    {name}: {drops} — значит, граф опирался на смысл")
+                drops = ", ".join(f"{var} -{drop * 100:.1f} pts" for var, _, drop in rows)
+                print(f"    {name}: {drops}; the graph relied on meaning")
             elif any(abs(drop) > 0.02 for _, _, drop in rows):
                 parts = "; ".join(
                     f"{var} {r['accuracy'] * 100:.1f}% (cos {r['mean_cos']:+.3f})"
                     for var, r, _ in rows
                 )
-                print(f"    {name}: неоднозначно — {parts}")
-                print("      один из вариантов не сошёлся, судить по нему нельзя")
+                print(f"    {name}: ambiguous: {parts}")
+                print("      one variant failed to converge and cannot be used to judge")
             else:
                 parts = ", ".join(
                     f"{var} {r['accuracy'] * 100:.1f}%" for var, r, _ in rows
                 )
-                print(f"    {name}: точность не меняется ({parts}) —")
-                print("      задача решается алгеброй, без смысла")
+                print(f"    {name}: accuracy does not change ({parts});")
+                print("      the task is solved by algebra, without meaning")
         print()
 
     if args.json and not args.no_write:
@@ -438,7 +438,7 @@ def cmd_train(args) -> int:
         path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-        print(f"  сводка записана: {path}")
+        print(f"  summary written: {path}")
         print()
     return 0
 
@@ -455,8 +455,8 @@ def cmd_demo(args) -> int:
     else:
         path = GRAPHS_DIR / "facts1.json"
     if not path.exists():
-        print(f"  нет такого графа: {path}")
-        print("  сначала обучите: python -m diffgraph.sem_cli train --all")
+        print(f"  no such graph: {path}")
+        print("  train it first: python -m diffgraph.sem_cli train --all")
         return 1
     g = HardWordGraph.load(path)
     task = task_from_dataset(g.dataset, g.kind, g.width, g.channels)
@@ -470,7 +470,7 @@ def cmd_demo(args) -> int:
     print()
     pred, _ = g.predict(ds.x, exclude=ds.exclude)
     acc = float((pred == ds.y).mean())
-    print(f"  Точность на всех строках: {acc * 100:.2f}% ({ds.n_rows} строк)")
+    print(f"  Accuracy on all rows: {acc * 100:.2f}% ({ds.n_rows} rows)")
     print()
     print_demo(task, ds, g, args.rows)
     return 0
@@ -486,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_train(args)
     if args.cmd == "demo":
         return cmd_demo(args)
-    raise SystemExit(f"неизвестная команда: {args.cmd}")
+    raise SystemExit(f"unknown command: {args.cmd}")
 
 
 if __name__ == "__main__":

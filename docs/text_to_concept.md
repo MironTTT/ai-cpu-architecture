@@ -125,32 +125,32 @@ The root entry is **cli.py**; all logic is in **diffgraph/translate_cli.py**.
 
 `python cli.py ...` with the system interpreter also works: when torch is missing, the wrapper restarts itself once through `.venv`. This is convenient for checks; scripts should call **.venv\Scripts\python.exe** directly.
 
-The Python CLI prints Russian labels; both transcripts below are reproduced verbatim.
+The Python CLI prints English labels; both transcripts below are reproduced verbatim.
 
 ```text
-  запрос:   king - man + woman
-  режим:    аналогия (граф)
-  граф:     analogy.json
-  исключено: king, man, woman
-  ответ:    queen   cos=+0.6380   (запас +0.0529)
-  топ:
+  query:      king - man + woman
+  mode:       analogy (graph)
+  graph:      analogy.json
+  excluded:   king, man, woman
+  answer:     queen   cos=+0.6380   (margin +0.0529)
+  top:
     1. queen              cos=+0.6380  <-
     2. princess           cos=+0.5850
     3. throne             cos=+0.5517
     4. empress            cos=+0.5502
     5. duchess            cos=+0.5164
-  время:
-    MiniLM + проекция     9.98 мс
-    C++ ядро            340.1 мкс   (граф 298.6 нс)
-    C++ процесс          58.20 мс
-    итого                74.28 мс
+  time:
+    MiniLM + projection      9.98 ms
+    C++ core               340.1 us   (graph 298.6 ns)
+    C++ process             58.20 ms
+    total                   74.28 ms
 ```
 
 ```text
-  запрос:   dog eat
-  режим:    отношение: eat
-  исключено: dog, eat
-  ответ:    meat   cos=+0.8801   (запас +0.0771)
+  query:      dog eat
+  mode:       relation: eat
+  excluded:   dog, eat
+  answer:     meat   cos=+0.8801   (margin +0.0771)
 ```
 
 The demo is a single run. The benchmark section reports medians over repeated runs.
@@ -211,7 +211,7 @@ The C++ engine is split by responsibility. The executable is still **src/cpp/gra
 
 ## Limitations
 
-- Closed 2000-word vocabulary. A new word gets a vector, but the answer is still selected from the codebook. For a word outside the vocabulary the CLI prints `вне словаря` (out of vocabulary).
+- Closed 2000-word vocabulary. A new word gets a vector, but the answer is still selected from the codebook. For a word outside the vocabulary the CLI prints `out of vocabulary`.
 - The model is English-only. Russian text for `all-MiniLM-L6-v2` becomes `[UNK]` or WordPiece pieces at best; the interface targets English words, as does all of stage 7.
 - The linear layer is not a translator. 75.93% analogies versus 90.74% for GloVe: some relations are lost when the space changes. The difference is measured.
 - Relation operators cover only five verbs (`eat`, `live`, `in`, `make`, `work`), exactly those in the fact table. Other pairs use concept addition.

@@ -220,10 +220,10 @@ __marimo__/
 .streamlit/secrets.toml
 
 # ============================================================================
-#  Проект «Графовое ядро» (CPU-Native AI) — что не является исходниками
+#  Graph core project (CPU-native AI): files that are not source
 # ============================================================================
 
-# --- Окружение, внешние модели, сборка ---
+# --- Environment, external models, build output ---
 models/
 .venv/
 __pycache__/
@@ -241,11 +241,11 @@ build/
 cmake-build-*/
 out/
 
-# --- Сгенерированные данные для BARE и обучения ---
-# Это не исходники, а промежуточные пары/корпуса/кодбуки. Их создают
-# src/python/bare_prepare.py, src/python/bare_dialog_prepare.py и
-# src/python/bare_semantic.py. В репозиторий входят только скрипты и JSON-
-# отчёты, поэтому любые большие *.txt под data/ исключены.
+# --- Generated data for BARE and training ---
+# These are intermediate pairs, corpora, and codebooks, not source. They are
+# created by src/python/bare_prepare.py, src/python/bare_dialog_prepare.py,
+# and src/python/bare_semantic.py. Only scripts and JSON reports go into the
+# repository, so large *.txt files under data/ are ignored.
 data/bare/
 data/bare_k8/
 data/bare_dialog/
@@ -264,19 +264,20 @@ data/**/*.f32
 data/**/*.i8
 data/**/*.pt
 
-# --- Этап 7: скачанные эмбеддинги и спроецированные кодбуки ---
-# GloVe (~65 МБ) и .f32-кодбук (4 МБ) — воспроизводимые артефакты, а не код.
-# Пересобираются одной командой:
+# --- Stage 7: downloaded embeddings and projected codebooks ---
+# GloVe (about 65 MB) and the .f32 codebook (4 MB) are reproducible artifacts,
+# not source. Rebuild them with:
 #     python -m diffgraph.sem_cli build --kind glove100-dense
-# В git попадают только графы (results/graphs/*.json) и отчёт
-# (results/semantic_space.json) — по ним C++ и проверяет работу.
+# Only graphs (results/graphs/*.json) and the report
+# (results/semantic_space.json) go into git; C++ uses them to verify the work.
 results/semantic/*.f32
 results/semantic/*.npy
 
-# --- Этап 8: Text-to-Concept ---
-# Веса линейного слоя и операторов воспроизводятся за ~2.5 с командой
+# --- Stage 8: Text-to-Concept ---
+# The linear layer and relation operator weights are reproduced in about 2.5 s
+# with:
 #     python cli.py --fit
-# В git попадают только метрики (JSON), а не бинарные матрицы.
+# Only metrics (JSON) go into git, not binary matrices.
 results/translate/*.npz
 
 # --- Stage 9: Graph-GPT ---
@@ -291,9 +292,9 @@ results/graphgpt/chat/*.i8
 results/graphgpt/chat/model.pt
 results/graphgpt/chat/train.log
 
-# --- Результаты экспериментов ---
-# JSON-файлы игнорируются ВЕЗДЕ, кроме папки results/ — там они и живут.
-# Тяжёлые веса и логи исключены; small JSON reports остаются в репозитории.
+# --- Experiment results ---
+# JSON files are ignored everywhere except the results/ folder, where they live.
+# Large weights and logs are excluded; small JSON reports stay in the repository.
 *.json
 !results/*.json
 !results/**/*.json
@@ -308,11 +309,15 @@ results/**/*.log
 # Stage-10 float matrices are the ready-to-run input of graphgpt-deep.json.
 !results/graphgpt/deep/*.f32
 
-# Эфемерные запросы/ответы Text-to-Concept: пересоздаются каждым запуском.
+# Ephemeral Text-to-Concept requests and responses; recreated on every run.
 results/translate/query.json
 results/translate/cpp_result.json
 
-# --- Мусор ОС и логи ---
+# --- SCC prototype ---
+# The code demo regenerates the patched header and compiler build directory.
+results/scc/code/execute-log/build/
+
+# --- OS files and logs ---
 .DS_Store
 Thumbs.db
 desktop.ini

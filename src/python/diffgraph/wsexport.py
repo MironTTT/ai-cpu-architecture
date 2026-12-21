@@ -32,7 +32,7 @@ class WordScore:
         return (
             f"{self.accuracy * 100:6.2f}%  ({self.n_correct}/{self.n_rows})  "
             f"cos={self.mean_cos:.4f}  margin: min {self.min_margin:+.3f}, "
-            f"медиана {self.median_margin:+.3f}"
+            f"median {self.median_margin:+.3f}"
         )
 
 
@@ -95,8 +95,8 @@ def analyze_word(graph: "HardWordGraph", ds: Any) -> dict[str, Any]:
             for i, name in enumerate(ROLE_ORDER)
         },
         "by_depth": {
-            "простая": float(correct[simple].mean()) if simple.any() else None,
-            "составная": float(correct[~simple].mean()) if (~simple).any() else None,
+            "simple": float(correct[simple].mean()) if simple.any() else None,
+            "composite": float(correct[~simple].mean()) if (~simple).any() else None,
         },
     }
     return out
@@ -195,8 +195,8 @@ class HardWordGraph:
             else:
                 lines.append(f"n{j} = {op}({a}, {nm(self.src[j][1])})")
         qs = " × ".join(nm(c) for c in self.query_channels)
-        lines.append(f"ответ = поиск по лексикону среди {self.n_words} слов")
-        lines.append(f"вопрос: {qs}")
+        lines.append(f"answer = lexicon search over {self.n_words} words")
+        lines.append(f"question: {qs}")
         return "\n".join(lines)
 
     @property
@@ -273,7 +273,7 @@ class HardWordGraph:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "HardWordGraph":
         if d.get("mode") != "word":
-            raise ValueError("это не граф на словах")
+            raise ValueError("this is not a word graph")
         nodes = d["nodes"]
         ops, src, thr = [], [], []
         for n in nodes:
@@ -319,7 +319,7 @@ class HardWordGraph:
 
         ds = self.dataset
         if not ds:
-            return False, "в файле нет описания таблицы"
+            return False, "file has no table description"
         if self.kind.startswith("glove"):
             # Stage 7: semantic tasks have their own row generator.
             from .semtask import task_from_dataset

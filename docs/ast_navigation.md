@@ -88,7 +88,7 @@ Run one task:
 
 ```powershell
 .\.venv\Scripts\python.exe code_assistant.py src\cpp\graph.h `
-    "Добавь логирование в начало execute" --target execute
+    "Add logging at the start of execute" --target execute
 ```
 
 Run the three-task demo:

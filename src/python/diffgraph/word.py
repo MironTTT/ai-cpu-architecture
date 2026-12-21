@@ -130,7 +130,7 @@ class WordTask:
             return full.subset(full.seen)
         if split == "unseen":
             return full.subset(~full.seen)
-        raise ValueError(f"неизвестный сплит: {split!r}")
+        raise ValueError(f"unknown split: {split!r}")
 
     def _plan(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Row plan: triples ``[n,2,3]``, role ``[n]``, clause ``[n]``, simple ``[n]``.
@@ -281,12 +281,12 @@ class WordDataset:
 
     def describe(self, i: int) -> str:
         rl = ROLE_ORDER[int(self.role[i])]
-        ask = {"subj": "кто", "verb": "что делает", "obj": "что"}[rl]
+        ask = {"subj": "who", "verb": "does what", "obj": "what"}[rl]
         lex = self.task.lexicon
         return (
-            f"{self.triple_text(i):52s} вопрос: {ask:10s} "
+            f"{self.triple_text(i):52s} question: {ask:10s} "
             f"-> {lex.word(int(self.y[i])):10s} "
-            f"(клауза {int(self.clause[i])}{', простая' if self.simple[i] else ''})"
+            f"(clause {int(self.clause[i])}{', simple' if self.simple[i] else ''})"
         )
 
     def triple_text(self, i: int) -> str:
@@ -340,8 +340,8 @@ def get_word_task(name: str) -> WordTask:
         return WORD_TASKS[name]
     except KeyError:
         raise SystemExit(
-            f"Неизвестная задача на словах: {name!r}. "
-            f"Доступны: {', '.join(sorted(WORD_TASKS))}"
+            f"Unknown word task: {name!r}. "
+            f"Available: {', '.join(sorted(WORD_TASKS))}"
         ) from None
 
 

@@ -23,7 +23,7 @@ $SemanticOnly = $false
 
 $ErrorActionPreference = 'Stop'
 
-# UTF-8 console, or Cyrillic output from the exe/Python is mangled.
+# UTF-8 console so exe and Python output is not mangled.
 try {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $env:PYTHONIOENCODING = 'utf-8'
@@ -37,7 +37,7 @@ $pyDir   = Join-Path $root 'src\python'
 
 if ($Rebuild -or -not (Test-Path $exe)) {
     & (Join-Path $here 'build.ps1')
-    if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась" }
+    if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 }
 
 if (-not (Test-Path $results)) { New-Item -ItemType Directory -Path $results | Out-Null }
@@ -48,9 +48,9 @@ function Resolve-Python {
     $py = Join-Path $root '.venv\Scripts\python.exe'
     if (-not (Test-Path $py)) {
         $found = Get-Command python -ErrorAction SilentlyContinue
-        if (-not $found) { throw "Не найден Python. Ожидался .venv\Scripts\python.exe" }
+        if (-not $found) { throw "Python not found. Expected .venv\Scripts\python.exe" }
         $py = $found.Source
-        Write-Host "Внимание: venv не найден, использую $py"
+        Write-Host "Warning: venv not found, using $py"
     }
 
     $saved = $ErrorActionPreference
@@ -59,7 +59,7 @@ function Resolve-Python {
     $hasTorch = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = $saved
     if (-not $hasTorch) {
-        throw "В интерпретаторе $py нет torch. Установи: & `"$py`" -m pip install torch"
+        throw "torch is not installed in $py. Run: & `"$py`" -m pip install torch"
     }
     return $py
 }
@@ -83,7 +83,7 @@ if ($Train) {
     # Keep results/diff_graph_training.json in sync.
     if (-not $hasJson) { $Rest += '--json' }
 
-    Write-Host "Обучение структуры графа"
+    Write-Host "Training graph structure"
     Write-Host "  python: $py"
     Write-Host ""
 
@@ -97,10 +97,10 @@ if ($Train) {
     if ($trainCode -ne 0) {
         # Not a failure: training reports unsolved tasks.
         Write-Host ""
-        Write-Host "Обучение завершилось с кодом $trainCode — не все задачи решены на 100%."
-        Write-Host "Смотрите на итог выше, а не на эту строку. Типичные случаи:"
-        Write-Host "  --refine 0 оставляет add2 на 93.75% — это и есть вклад добивки;"
-        Write-Host "  add8 чистым градиентом не решается вообще — см. docs/differentiable_graph.md."
+        Write-Host "Training exited with code $trainCode; not all tasks reached 100%."
+        Write-Host "Read the table above rather than this line. Common cases:"
+        Write-Host "  --refine 0 leaves add2 at 93.75%; that is what refinement contributes;"
+        Write-Host "  add8 does not solve with gradient alone; see docs/differentiable_graph.md."
         exit $trainCode
     }
 
@@ -122,7 +122,7 @@ if ($Concepts) {
     if (-not $hasTask) { $Rest = @('--all') + $Rest }
     if (-not $hasJson) { $Rest += '--json' }
 
-    Write-Host "Обучение концепт-графа (дедукция на векторах концептов)"
+    Write-Host "Training the concept graph (deduction on concept vectors)"
     Write-Host "  python: $py"
     Write-Host ""
 
@@ -135,9 +135,9 @@ if ($Concepts) {
     }
     if ($conceptCode -ne 0) {
         Write-Host ""
-        Write-Host "Концепт-обучение вернуло $conceptCode — не все задачи решены на 100%."
-        Write-Host "Типичные причины: мало шагов/рестартов, --no-curriculum на цепочке,"
-        Write-Host "неудачный --seed. Смотрите таблицу выше."
+        Write-Host "Concept training exited with code $conceptCode; not all tasks reached 100%."
+        Write-Host "Common causes: too few steps or restarts, --no-curriculum on the chain,"
+        Write-Host "an unlucky --seed. See the table above."
         exit $conceptCode
     }
 
@@ -159,7 +159,7 @@ if ($Words) {
     if (-not $hasTask) { $Rest = @('--all') + $Rest }
     if (-not $hasJson) { $Rest += '--json' }
 
-    Write-Host "Обучение словарных графов (лексикон 500 слов, вопрос по роли)"
+    Write-Host "Training word graphs (500-word lexicon, question by role)"
     Write-Host "  python: $py"
     Write-Host ""
 
@@ -172,9 +172,9 @@ if ($Words) {
     }
     if ($wordCode -ne 0) {
         Write-Host ""
-        Write-Host "Словарное обучение вернуло $wordCode — не все задачи решены на 100%."
-        Write-Host "svo2 и svo12 ищутся дольше: частичного сигнала нет, пока не найдено"
-        Write-Host "развязывание, поэтому нужен запас в 6 слотов и рестарты."
+        Write-Host "Word training exited with code $wordCode; not all tasks reached 100%."
+        Write-Host "svo2 and svo12 take longer: there is no partial signal until"
+        Write-Host "unbinding is found, so they need 6 spare slots and restarts."
         exit $wordCode
     }
 
@@ -201,7 +201,7 @@ if ($Semantic) {
     # Ablation on by default: proves analogies rest on meaning (0% on random vectors).
     if (-not $hasAblate) { $Rest += '--ablate'; $Rest += 'both' }
 
-    Write-Host "Обучение семантических графов (GloVe, 2000 слов, аналогии)"
+    Write-Host "Training semantic graphs (GloVe, 2000 words, analogies)"
     Write-Host "  python: $py"
     Write-Host ""
 
@@ -215,8 +215,8 @@ if ($Semantic) {
     # Non-zero = real failure, not "not 100%": GloVe caps analogies at 90.74% (normal, code 0).
     if ($semCode -ne 0) {
         Write-Host ""
-        Write-Host "Семантическое обучение вернуло $semCode."
-        Write-Host "Проверьте, что скачан GloVe: python -m diffgraph.sem_cli build"
+        Write-Host "Semantic training exited with code $semCode."
+        Write-Host "Check that GloVe is downloaded: python -m diffgraph.sem_cli build"
         exit $semCode
     }
 
@@ -229,7 +229,7 @@ if ($Semantic) {
 if ($Structural) {
     $py = Resolve-Python
 
-    Write-Host "Структурная сборка графа: add8 (ripple-carry)"
+    Write-Host "Structural graph build: add8 (ripple-carry)"
     Write-Host "  python: $py"
     Write-Host ""
 
@@ -258,7 +258,7 @@ if ($Graphs) {
                Where-Object { $SemanticOnly -or $WordOnly -or $semNames -notcontains $_.Name } |
                Sort-Object Name)
     if ($files.Count -eq 0) {
-        throw "В $graphDir нет графов. Сначала: python -m diffgraph --all (из src/python)"
+        throw "No graphs in $graphDir. First run: python -m diffgraph --all (from src/python)"
     }
     $Rest = @()
     foreach ($f in $files) { $Rest += '--load'; $Rest += $f.FullName }
@@ -278,5 +278,5 @@ $output | ForEach-Object { Write-Host $_ }
 $output | Out-File -FilePath $log -Encoding utf8
 
 Write-Host ""
-Write-Host "Лог: $log"
+Write-Host "Log: $log"
 exit $code

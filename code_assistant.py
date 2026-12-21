@@ -61,9 +61,9 @@ DEMO_TASKS = [
         "target": "execute",
         "check": "log",
         "task": (
-            "Добавь в начало функции execute логирование в stderr: количество узлов "
-            "графа и количество входов. Первой инструкцией тела должна быть строка "
-            "вида std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" "
+            "Add stderr logging at the start of the execute function: the number of graph "
+            "nodes and the number of inputs. The first statement in the function body must be a line "
+            "of the form std::cerr << \"execute nodes=\" << g.nodes.size() << \" inputs=\" "
             "<< g.inputs.size() << \"\\n\";"
         ),
     },
@@ -73,8 +73,8 @@ DEMO_TASKS = [
         "target": "Node",
         "check": "no_plain_int",
         "task": (
-            "Замени в структуре Node тип int на int32_t. Если поля Node уже "
-            "используют int32_t, верни структуру без изменений."
+            "Replace the int type in the Node struct with int32_t. If the Node fields already "
+            "use int32_t, return the struct unchanged."
         ),
     },
     {
@@ -83,9 +83,9 @@ DEMO_TASKS = [
         "target": "executeInto",
         "check": "empty_guard",
         "task": (
-            "Добавь проверку на пустой вектор в executeInto: если nIn == 0 или "
-            "g.inputs.empty(), функция должна сразу вернуться, не выполняя цикл "
-            "по узлам."
+            "Add an empty-vector check in executeInto: if nIn == 0 or "
+            "g.inputs.empty(), the function must return immediately without running the loop "
+            "over nodes."
         ),
     },
 ]
@@ -318,8 +318,9 @@ def check_edit(check: str, definition: str) -> dict:
 
 
 def compile_patched(label: str, file_path: Path, patched: str,
-                    compiler: tuple[str, str | None]) -> dict:
-    build_dir = RESULTS_DIR / label / "build"
+                    compiler: tuple[str, str | None],
+                    results_dir: Path | None = None) -> dict:
+    build_dir = (Path(results_dir) if results_dir is not None else RESULTS_DIR) / label / "build"
     if build_dir.exists():
         shutil.rmtree(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -358,12 +359,16 @@ def compile_patched(label: str, file_path: Path, patched: str,
             cwd=build_dir, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=120)
     output = (proc.stdout + proc.stderr).strip()
+    try:
+        build_rel = str(build_dir.relative_to(PROJECT_ROOT))
+    except ValueError:
+        build_rel = str(build_dir)
     return {
         "compiled": proc.returncode == 0 and obj.exists(),
         "returncode": proc.returncode,
         "compiler": kind,
         "output": output,
-        "build_dir": str(build_dir.relative_to(PROJECT_ROOT)),
+        "build_dir": build_rel,
     }
 
 

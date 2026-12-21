@@ -1,6 +1,6 @@
 You are working in a C++17 project. Below are only the target function `execute` and the definitions of the types and functions it uses, extracted by cpp_ast.py from src\cpp\graph.h. Other file content is omitted.
 
-Task: Добавь в начало функции execute логирование в stderr: количество узлов графа и количество входов. Первой инструкцией тела должна быть строка вида std::cerr << "execute nodes=" << g.nodes.size() << " inputs=" << g.inputs.size() << "\n";
+Task: Add stderr logging at the start of the execute function: the number of graph nodes and the number of inputs. The first statement in the function body must be a line of the form std::cerr << "execute nodes=" << g.nodes.size() << " inputs=" << g.inputs.size() << "\n";
 
 Output rules:
 - Return the complete modified function `execute`, including its declaration.

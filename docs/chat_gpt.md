@@ -4,7 +4,7 @@ This extension trains the stage-10 state-space model on short English conversati
 
 ## Data
 
-The source is the train split of BlendedSkillTalk (4,819 dialogues). A row contains `previous_utterance`, `free_messages`, and `guided_messages`; the three lists are concatenated into one alternating conversation, even turns are the user, odd turns are the assistant. Pairs with an empty side or more than 80 tokens on either side are skipped (14 pairs). The split is by dialogue: 4,578 train dialogues and 241 held-out dialogues. File-level notes are in **data/dialog/README.md**.
+The source is the train split of BlendedSkillTalk (4,819 dialogues). A row contains `previous_utterance`, `free_messages`, and `guided_messages`; the three lists are concatenated into one alternating conversation, even turns are the user, odd turns are the assistant. Pairs with an empty side or more than 80 tokens on either side are skipped (14 pairs). The split is by dialogue: 4,578 train dialogues and 241 held-out dialogues. File-level notes are in **data/dialog/CORPUS.md**.
 
 - Real training pairs: 30,217.
 - Held-out validation pairs: 1,606.

@@ -1,6 +1,6 @@
 You are working in a C++17 project. Below are only the target function `executeInto` and the definitions of the types and functions it uses, extracted by cpp_ast.py from src\cpp\graph.h. Other file content is omitted.
 
-Task: Добавь проверку на пустой вектор в executeInto: если nIn == 0 или g.inputs.empty(), функция должна сразу вернуться, не выполняя цикл по узлам.
+Task: Add an empty-vector check in executeInto: if nIn == 0 or g.inputs.empty(), the function must return immediately without running the loop over nodes.
 
 Output rules:
 - Return the complete modified function `executeInto`, including its declaration.

@@ -85,7 +85,7 @@ class ConceptGraph(nn.Module):
         self.shape = shape
         self.op_names = tuple(ops)
         if len(self.op_names) < 2:
-            raise ValueError("нужно хотя бы две операции")
+            raise ValueError("at least two operations are required")
 
         gen = torch.Generator().manual_seed(seed) if seed is not None else None
 

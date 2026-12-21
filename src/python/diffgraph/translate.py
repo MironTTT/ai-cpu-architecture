@@ -61,7 +61,7 @@ def load_codebook(kind: str = DEFAULT_KIND, width: int = DEFAULT_WIDTH) -> Seman
     path = space_path(kind, width)
     if not path.exists():
         raise FileNotFoundError(
-            f"нет кодбука {path}; сначала постройте этап 7 "
+            f"missing codebook {path}; build stage 7 first "
             f"(python -m diffgraph.sem_cli build)"
         )
     return SemanticSpace.load(path)
@@ -127,7 +127,7 @@ class LinearProjector:
         index = {w: i for i, w in enumerate(raw_words)}
         missing = [w for w in space.vocab if w not in index]
         if missing:
-            raise ValueError(f"в GloVe нет {len(missing)} слов кодбука: {missing[:5]}")
+            raise ValueError(f"GloVe is missing {len(missing)} codebook words: {missing[:5]}")
 
         vocab_rows = raw_mat[[index[w] for w in space.vocab]].astype(np.float64)
         glove_mean = vocab_rows.mean(axis=0).astype(np.float32)
@@ -140,7 +140,7 @@ class LinearProjector:
             centered = centered - (centered @ drop_basis.T) @ drop_basis
 
         if verbose:
-            print(f"  GloVe: {len(raw_words)} слов, цель — {space.n_words} слов кодбука")
+            print(f"  GloVe: {len(raw_words)} words, target: {space.n_words} codebook words")
         x = encoder.encode(list(space.vocab)).astype(np.float64)
         y = centered
         gram = x.T @ x + lam * np.eye(x.shape[1], dtype=np.float64)
@@ -174,8 +174,8 @@ class LinearProjector:
         }
         projector.meta = meta
         if verbose:
-            print(f"  режим сборки: {recon:.4f} средний косинус, "
-                  f"аналогии {analogy['accuracy'] * 100:.2f}%")
+            print(f"  build mode: {recon:.4f} mean cosine, "
+                  f"analogies {analogy['accuracy'] * 100:.2f}%")
         return projector
 
     def save(self, npz_path: Path = PROJECTION_NPZ,
@@ -235,10 +235,10 @@ def evaluate_analogies(projector: LinearProjector, encoder: MiniLMEncoder,
         elif len(misses) < 8:
             misses.append((a, b, c, d, pred, float(cos[space.word_id(d)]), float(cos[order[0]])))
     if verbose:
-        print(f"  аналогии: {correct}/{len(rows)} = {100 * correct / len(rows):.2f}%")
+        print(f"  analogies: {correct}/{len(rows)} = {100 * correct / len(rows):.2f}%")
         for a, b, c, d, pred, cd, cp in misses:
-            print(f"    {a} - {b} + {c}: {pred} (ждали {d}; "
-                  f"cos={cd:+.3f}, у ответа {cp:+.3f})")
+            print(f"    {a} - {b} + {c}: {pred} (expected {d}; "
+                  f"cos={cd:+.3f}, answer cos={cp:+.3f})")
     return {"rows": len(rows), "correct": correct,
             "accuracy": correct / len(rows), "misses": misses}
 
@@ -260,7 +260,7 @@ class RelationOps:
         try:
             return self.verbs.index(verb)
         except ValueError as exc:
-            raise KeyError(f"нет оператора для глагола {verb!r}") from exc
+            raise KeyError(f"no operator for verb {verb!r}") from exc
 
     def complete(self, verb: str, subject: np.ndarray) -> np.ndarray:
         m = self.matrices[self._index(verb)]
@@ -296,7 +296,7 @@ class RelationOps:
             gram = s_mat.T @ s_mat + lam * np.eye(space.width, dtype=np.float64)
             matrices.append(np.linalg.solve(gram, s_mat.T @ o_mat).astype(np.float32))
             if verbose:
-                print(f"  {verb:6s}: {len(rows):3d} пар")
+                print(f"  {verb:6s}: {len(rows):3d} pairs")
         ops = cls(verbs=verbs, matrices=np.stack(matrices), lam=float(lam))
         ops.meta = {
             "format": "diffgraph-text2concept-relations",
@@ -371,7 +371,7 @@ def parse_query(text: str) -> ParsedQuery:
     Unicode minus signs are accepted, operators need no spaces.
     """
     if not text or not text.strip():
-        raise ValueError("пустой запрос")
+        raise ValueError("empty query")
     raw = text.strip()
     had_operator = any(ch in raw for ch in _OPERATORS)
     # Space out operators: "king-man+woman" must parse like "king - man + woman".
@@ -391,7 +391,7 @@ def parse_query(text: str) -> ParsedQuery:
         terms.append(Term(sign, word))
         sign = 1
     if not terms:
-        raise ValueError(f"в запросе нет слов: {text!r}")
+        raise ValueError(f"query contains no words: {text!r}")
     return ParsedQuery(text=raw, terms=tuple(terms), had_operator=had_operator)
 
 
@@ -427,11 +427,11 @@ class CppEngine:
               codebook_path: Path | None = None) -> dict:
         if not self.available():
             raise FileNotFoundError(
-                f"нет {self.exe}; соберите ядро: .\\src\\cpp\\build.ps1"
+                f"missing {self.exe}; build the core: .\\src\\cpp\\build.ps1"
             )
         codebook = Path(codebook_path or space_path(space.kind, space.width))
         if not codebook.exists():
-            raise FileNotFoundError(f"нет кодбука {codebook}")
+            raise FileNotFoundError(f"missing codebook {codebook}")
         self.request_path.parent.mkdir(parents=True, exist_ok=True)
         excl_ids = [space.word_id(w) for w in exclude if w in space.vocab]
         req = {
@@ -466,11 +466,11 @@ class CppEngine:
         wall = time.perf_counter() - t0
         if proc.returncode != 0:
             raise RuntimeError(
-                f"C++ завершился с кодом {proc.returncode}\n{proc.stderr}\n{proc.stdout}"
+                f"C++ exited with code {proc.returncode}\n{proc.stderr}\n{proc.stdout}"
             )
         if not self.result_path.exists():
             raise RuntimeError(
-                f"C++ не записал результат {self.result_path}\n{proc.stdout}"
+                f"C++ did not write the result {self.result_path}\n{proc.stdout}"
             )
         result = json.loads(self.result_path.read_text(encoding="utf-8"))
         result["_wall_seconds"] = wall
@@ -529,14 +529,14 @@ class Translator:
         self.space = load_codebook()
         if refit or not PROJECTION_NPZ.exists():
             if verbose:
-                print("  обучаю линейный слой MiniLM -> GloVe ...")
+                print("  training the MiniLM -> GloVe linear layer ...")
             self.projector = LinearProjector.fit(self.encoder, self.space, verbose=verbose)
             self.projector.save()
         else:
             self.projector = LinearProjector.load()
         if refit or not RELATION_NPZ.exists():
             if verbose:
-                print("  строю операторы отношений по таблице фактов ...")
+                print("  building relation operators from the fact table ...")
             self.relations = RelationOps.fit(self.projector, self.encoder, self.space,
                                              verbose=verbose)
             self.relations.save()
@@ -659,10 +659,10 @@ class Translator:
     def describe(self) -> str:
         p = self.projector.meta
         return (
-            f"MiniLM ({self.encoder.backend}) -> линейный слой "
+            f"MiniLM ({self.encoder.backend}) -> linear layer "
             f"{self.projector.dim_in}->{self.projector.dim_out} "
-            f"(режим сборки {p.get('reconstruction_cos', 0):.3f}, "
-            f"аналогии {100 * p.get('analogy_accuracy', 0):.1f}%) -> "
+            f"(build mode {p.get('reconstruction_cos', 0):.3f}, "
+            f"analogies {100 * p.get('analogy_accuracy', 0):.1f}%) -> "
             f"{self.space.describe()}"
         )
 

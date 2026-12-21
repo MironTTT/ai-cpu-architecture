@@ -242,10 +242,10 @@ def train(
         if cfg.verbose:
             mark = "✓" if cand.solved else " "
             log(
-                f"    рестарт {r + 1:2d}/{cfg.restarts}  seed={seed:<3d}  "
-                f"точность={cand.acc_examples * 100:6.2f}%  "
-                f"бит-в-бит={'да ' if cand.bit_exact else 'нет'}  "
-                f"узлов={cand.graph.n_nodes:2d}  {mark}"
+                f"    restart {r + 1:2d}/{cfg.restarts}  seed={seed:<3d}  "
+                f"accuracy={cand.acc_examples * 100:6.2f}%  "
+                f"bit-exact={'yes' if cand.bit_exact else 'no '}  "
+                f"nodes={cand.graph.n_nodes:2d}  {mark}"
             )
 
         if best is None or cand.key() > best.key():
@@ -284,8 +284,8 @@ def train(
 
         if cfg.verbose:
             log(
-                f"    добивка структуры: {before * 100:.2f}% -> {refined_acc * 100:.2f}%  "
-                f"({rr.steps} шагов)"
+                f"    structure refinement: {before * 100:.2f}% -> {refined_acc * 100:.2f}%  "
+                f"({rr.steps} steps)"
             )
         best = Candidate(
             graph=out_graph,

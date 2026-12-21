@@ -66,11 +66,11 @@ class WordResult:
 
     def summary(self) -> str:
         return (
-            f"{self.task.name}: узлов {self.graph.n_nodes} (глубина {self.graph.depth}), "
-            f"точность {self.score.accuracy * 100:.2f}% на {self.score.n_rows} строках; "
-            f"знакомые слова {self.score_train.accuracy * 100:.2f}%, "
-            f"незнакомые {self.score_unseen.accuracy * 100:.2f}%; "
-            f"cos правильного слова {self.score.mean_cos:.4f}; "
+            f"{self.task.name}: nodes {self.graph.n_nodes} (depth {self.graph.depth}), "
+            f"accuracy {self.score.accuracy * 100:.2f}% on {self.score.n_rows} rows; "
+            f"seen words {self.score_train.accuracy * 100:.2f}%, "
+            f"unseen {self.score_unseen.accuracy * 100:.2f}%; "
+            f"cos of the correct word {self.score.mean_cos:.4f}; "
             f"{self.seconds:.1f} c"
         )
 
@@ -294,9 +294,9 @@ def train_word(
                 })
                 if cfg.verbose:
                     print(
-                        f"      r{restart} шаг {step:4d}: "
-                        f"точность {sc[0] * 100:6.2f}%  cos {sc[1]:.4f}  "
-                        f"узлов {cand.n_nodes}"
+                        f"      r{restart} step {step:4d}: "
+                        f"accuracy {sc[0] * 100:6.2f}%  cos {sc[1]:.4f}  "
+                        f"nodes {cand.n_nodes}"
                     )
                 # Equal accuracy: prefer fewer nodes; an extra node usually means the
                 # search took a detour (e.g. multiplying the answer by fact*fact).
@@ -322,7 +322,7 @@ def train_word(
         )
         refined = True
         if cfg.verbose:
-            print(f"    добивка: ({time.perf_counter() - t0:.1f} c)")
+            print(f"    refinement: ({time.perf_counter() - t0:.1f} s)")
 
     graph = graph.pruned()
     score = graph.evaluate(x_full, y_full, excl_full)

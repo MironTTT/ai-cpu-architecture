@@ -37,7 +37,7 @@
       ],
       "depth": 1,
       "nodes": 1,
-      "structure": "n0 = BIND(query, fact)\nответ = поиск по лексикону среди 500 слов\nвопрос: query",
+      "structure": "n0 = BIND(query, fact)\nanswer = lexicon search over 500 words\nquestion: query",
       "rows": 15000,
       "train_rows": 10911,
       "unseen_rows": 4089,
@@ -55,8 +55,8 @@
         "obj": 1.0
       },
       "by_depth": {
-        "простая": 1.0,
-        "составная": null
+        "simple": 1.0,
+        "composite": null
       },
       "mean_cos": 0.5774355530738831,
       "cos_theory": 0.5773502691896262,

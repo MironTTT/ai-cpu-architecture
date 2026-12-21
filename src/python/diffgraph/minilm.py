@@ -52,7 +52,7 @@ def read_safetensors(path: str | Path) -> dict[str, np.ndarray]:
     path = Path(path)
     raw = path.read_bytes()
     if len(raw) < 8:
-        raise ValueError(f"{path}: слишком короткий файл")
+        raise ValueError(f"{path}: file is too short")
     header_len = struct.unpack("<Q", raw[:8])[0]
     header = json.loads(raw[8:8 + header_len].decode("utf-8"))
     data = raw[8 + header_len:]
@@ -62,7 +62,7 @@ def read_safetensors(path: str | Path) -> dict[str, np.ndarray]:
             continue
         dtype = _DTYPES.get(spec["dtype"])
         if dtype is None:
-            raise ValueError(f"{path}: неизвестный dtype {spec['dtype']}")
+            raise ValueError(f"{path}: unknown dtype {spec['dtype']}")
         start, end = spec["data_offsets"]
         arr = np.frombuffer(data, dtype=dtype, count=(end - start) // np.dtype(dtype).itemsize,
                             offset=start)
@@ -160,7 +160,7 @@ class BertTokenizer:
         model_dir = Path(model_dir)
         vocab_path = model_dir / "vocab.txt"
         if not vocab_path.exists():
-            raise FileNotFoundError(f"нет {vocab_path}")
+            raise FileNotFoundError(f"missing {vocab_path}")
         words = vocab_path.read_text(encoding="utf-8").splitlines()
         vocab = {w: i for i, w in enumerate(words)}
         # tokenizer.json declares max_length=128; queries are 1-4 words, but
@@ -223,7 +223,7 @@ class _BertEncoder:
 
     def __init__(self, weights: dict[str, np.ndarray]):
         if torch is None:
-            raise ImportError("для локального MiniLM нужен torch")
+            raise ImportError("torch is required for local MiniLM")
         self.w = {
             k: torch.from_numpy(np.ascontiguousarray(v)).to(torch.float32)
             for k, v in weights.items()
@@ -302,7 +302,7 @@ class MiniLMEncoder:
         self.model_dir = Path(model_dir)
         if not self.model_dir.exists():
             raise FileNotFoundError(
-                f"нет каталога модели {self.model_dir}; ожидался локальный MiniLM"
+                f"model directory {self.model_dir} not found; expected a local MiniLM"
             )
         self.backend = ""
         self._st = None
@@ -341,8 +341,8 @@ class MiniLMEncoder:
         return self._bert.encode(ids, mask, batch_size=batch_size)
 
     def describe(self) -> str:
-        return (f"all-MiniLM-L6-v2, {self.dim} компонент, backend={self.backend}, "
-                f"модель={self.model_dir}")
+        return (f"all-MiniLM-L6-v2, {self.dim} components, backend={self.backend}, "
+                f"model={self.model_dir}")
 
 
 __all__ = ["BertTokenizer", "DEFAULT_MODEL_DIR", "MiniLMEncoder", "read_safetensors"]

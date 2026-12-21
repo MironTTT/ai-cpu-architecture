@@ -59,7 +59,7 @@ class WordGraph(ConceptGraph):
                 lines.append(f"n{j} = {op}({a})")
             else:
                 lines.append(f"n{j} = {op}({a}, {nm(int(src[j, 1]))})")
-        lines.append(f"out = {nm(int(out[0]))}   (поиск по лексикону)")
+        lines.append(f"out = {nm(int(out[0]))}   (lexicon search)")
         return "\n".join(lines)
 
     def hard_structure(

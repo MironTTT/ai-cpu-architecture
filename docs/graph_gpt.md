@@ -86,7 +86,7 @@ Top-1 is 16 times the unigram rate: the model does use previous words, not frequ
 ## Limitations
 
 * This is not dialogue and not an LLM. There is no attention, no plan, and no memory beyond the two previous words. The model does not answer questions or follow instructions.
-* English only. The corpus is English, so `--prompt "Собака"` does not work; use `dog`. There is no Russian codebook at this stage.
+* English only. The corpus is English, so prompts must be English (for example `--prompt "dog"`). There is no Russian codebook at this stage.
 * Word-level model. Word forms are separate tokens; there is no morphology.
 * Repetitions. Long text can loop; `--repeat-penalty` helps but does not remove the cause.
 * Speed. Codebook search is about 70% of the step time; this is the same cost as at stage 7, and it grows linearly with the vocabulary.

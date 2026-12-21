@@ -16,13 +16,13 @@ N_TASKS = 300          # ~30-60 min on CPU
 MAX_TOKENS = 800       # answer budget
 N_THREADS = 4          # CPU cores
 
-print("Загружаю модель...")
+print("Loading model...")
 llm = Llama(model_path=str(MODEL_PATH), n_ctx=4096, n_threads=N_THREADS, verbose=False)
-print("Модель загружена.\n")
+print("Model loaded.\n")
 
 def extract_answer(text: str):
     """Number after the answer label, else the last number in the text."""
-    m = re.search(r"[Оо]твет[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
+    m = re.search(r"[Aa]nswer[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
     if not m:
         nums = re.findall(r"[-+]?\d[\d,\.]*", text)
         if not nums:
@@ -36,8 +36,8 @@ def solve(problem: str):
     """One completion; returns (answer text, total tokens)."""
     prompt = (
         f"{problem}\n\n"
-        "Реши пошагово. В самом конце напиши ровно в таком формате:\n"
-        "Ответ: <число>"
+        "Solve the problem step by step. At the very end write exactly in this format:\n"
+        "Answer: <number>"
     )
     out = llm.create_chat_completion(
         messages=[{"role": "user", "content": prompt}],
@@ -48,9 +48,9 @@ def solve(problem: str):
     tokens = out["usage"]["total_tokens"]
     return text, tokens
 
-print(f"Загружаю GSM8K, беру первые {N_TASKS} задач...")
+print(f"Loading GSM8K, taking the first {N_TASKS} tasks...")
 ds = load_dataset("openai/gsm8k", "main", split="test").select(range(N_TASKS))
-print(f"Задач: {len(ds)}\n")
+print(f"Tasks: {len(ds)}\n")
 
 correct = 0
 total_tokens = 0
@@ -97,15 +97,15 @@ summary = {
 }
 
 print("\n" + "=" * 50)
-print("РЕЗУЛЬТАТ BASELINE")
+print("BASELINE RESULT")
 print("=" * 50)
 print(f"Accuracy:        {accuracy:.3f}  ({correct}/{len(ds)})")
-print(f"Ср. токенов:     {avg_tokens:.0f} / задача")
-print(f"Всего токенов:   {total_tokens}")
-print(f"Время:           {summary['elapsed_sec']} сек")
+print(f"Avg. tokens:     {avg_tokens:.0f} / task")
+print(f"Total tokens:    {total_tokens}")
+print(f"Time:            {summary['elapsed_sec']} s")
 
 OUTPUT_PATH = RESULTS_DIR / "baseline_results.json"
 with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
     json.dump({"summary": summary, "results": results}, f, ensure_ascii=False, indent=2)
 
-print(f"\nРезультаты сохранены в {OUTPUT_PATH}")
+print(f"\nResults saved to {OUTPUT_PATH}")

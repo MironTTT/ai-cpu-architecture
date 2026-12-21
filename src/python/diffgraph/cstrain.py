@@ -118,7 +118,7 @@ def _batch(
     if len(neg):
         pick.append(rng.choice(neg, size=min(k, len(neg)), replace=len(neg) < k))
     if not pick:
-        raise RuntimeError("пустой батч")
+        raise RuntimeError("empty batch")
     return np.concatenate(pick)
 
 
@@ -200,9 +200,9 @@ def train_concept(
                 })
                 if cfg.verbose:
                     print(
-                        f"      r{restart} шаг {step:4d}: "
-                        f"точность {sc.accuracy * 100:6.2f}%  "
-                        f"ошибка {sc.mae:.6f}  узлов {cand.n_nodes}"
+                        f"      r{restart} step {step:4d}: "
+                        f"accuracy {sc.accuracy * 100:6.2f}%  "
+                        f"error {sc.mae:.6f}  nodes {cand.n_nodes}"
                     )
                 if best_local is None or sc.key() > best_local[0].key():
                     best_local = (sc, cand, sc.accuracy, sc.mae)
@@ -215,8 +215,8 @@ def train_concept(
         if cfg.verbose:
             sc, g, _, _ = best_local
             print(
-                f"    рестарт {restart}: {sc.accuracy * 100:.2f}%  "
-                f"ошибка {sc.mae:.6f}  узлов {g.n_nodes}"
+                f"    restart {restart}: {sc.accuracy * 100:.2f}%  "
+                f"error {sc.mae:.6f}  nodes {g.n_nodes}"
             )
             print("    " + g.text().replace("\n", "\n    "))
         if best is not None and best[0].correct == best[0].n and best[0].mae < 1e-5:
@@ -234,7 +234,7 @@ def train_concept(
         refined = True
         if cfg.verbose:
             print(
-                f"    добивка: {score.accuracy * 100:.2f}% -> "
+                f"    refinement: {score.accuracy * 100:.2f}% -> "
                 f"{new_score.accuracy * 100:.2f}%  "
                 f"({time.perf_counter() - t0:.1f} c)"
             )

@@ -31,32 +31,32 @@ DEFAULT_NODES = {"svo1": 3, "svo2": 6, "svo12": 6}
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="python -m diffgraph.word_cli",
-        description="Граф на 500 реальных словах: обучение и экспорт для C++.",
+        description="Graph on 500 real words: training and export for C++.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--task", action="append", default=None,
-                   help=f"какая задача: {', '.join(sorted(WORD_TASKS))}")
-    p.add_argument("--all", action="store_true", help="все задачи")
+                   help=f"which task: {', '.join(sorted(WORD_TASKS))}")
+    p.add_argument("--all", action="store_true", help="all tasks")
     p.add_argument("--kind", choices=("hash", "hadamard"), default="hash",
-                   help="кодбук: hash — почти ортогональные ±1; hadamard — точный")
-    p.add_argument("--width", type=int, default=None, help="ширина вектора (512)")
+                   help="codebook: hash for near-orthogonal ±1; hadamard for exact")
+    p.add_argument("--width", type=int, default=None, help="vector width (512)")
     p.add_argument("--nodes", type=int, default=None,
-                   help="узлов в графе (по умолчанию 3 / 6 / 6)")
+                   help="graph nodes (default 3 / 6 / 6)")
     p.add_argument("--ops", choices=("soft", "bind"), default="soft",
-                   help="базис: soft — BIND/BLEND/NEG/GATE/COPY; bind — BIND/NEG")
+                   help="basis: soft = BIND/BLEND/NEG/GATE/COPY; bind = BIND/NEG only")
     p.add_argument("--loss", choices=("ce", "cos"), default="ce",
-                   help="потеря: ce — по лексикону, cos — 1-cos (абляция)")
-    p.add_argument("--steps", type=int, default=700, help="шагов на рестарт")
-    p.add_argument("--restarts", type=int, default=3, help="рестартов")
-    p.add_argument("--lr", type=float, default=0.05, help="скорость обучения")
-    p.add_argument("--batch", type=int, default=128, help="строк в батче")
+                   help="loss: ce over the lexicon, cos for 1-cos (ablation)")
+    p.add_argument("--steps", type=int, default=700, help="steps per restart")
+    p.add_argument("--restarts", type=int, default=3, help="restarts")
+    p.add_argument("--lr", type=float, default=0.05, help="learning rate")
+    p.add_argument("--batch", type=int, default=128, help="rows per batch")
     p.add_argument("--refine", type=int, default=0,
-                   help="шагов дискретной добивки (0 = выключить)")
-    p.add_argument("--seed", type=int, default=0, help="зерно ГПСЧ")
-    p.add_argument("--out-dir", default=None, help="куда писать графы")
-    p.add_argument("--json", action="store_true", help="писать сводку в results/")
-    p.add_argument("--no-write", action="store_true", help="не писать файлы")
-    p.add_argument("--demo", action="store_true", help="показать примеры фраз")
+                   help="discrete refinement steps (0 = off)")
+    p.add_argument("--seed", type=int, default=0, help="random seed")
+    p.add_argument("--out-dir", default=None, help="output directory for graphs")
+    p.add_argument("--json", action="store_true", help="write the summary to results/")
+    p.add_argument("--no-write", action="store_true", help="do not write files")
+    p.add_argument("--demo", action="store_true", help="show example phrases")
     return p.parse_args(argv)
 
 
@@ -64,18 +64,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def print_lexicon(kind: str, width: int) -> dict:
     lex = get_lexicon(kind, width)
     st = lex.gram_stats()
-    print(f"  Кодбук: {kind}, ширина {width}")
-    print(f"    слов: {N_WORDS}  ({N_NOUNS} существительных + {N_VERBS} глаголов)")
-    print(f"    ролей: {len(ROLES)}  ->  {', '.join(f'{k}={v}' for k, v in ROLES.items())}")
-    print(f"    индексы: 0 — нейтраль: ALL(const), 1..{N_WORDS} — слова, "
-          f"{N_WORDS + 1}..{N_WORDS + len(ROLES)} — роли")
-    print(f"    |cos| вне диагонали: макс {st['max_abs_cos']:.4f}, "
-          f"среднеквадратично {st['rms_cos']:.4f}")
-    print(f"    у случайных ±1 ожидается {st['theory_rms']:.4f}; "
-          f"у Адамара — ровно 0")
+    print(f"  Codebook: {kind}, width {width}")
+    print(f"    words: {N_WORDS}  ({N_NOUNS} nouns + {N_VERBS} verbs)")
+    print(f"    roles: {len(ROLES)}  ->  {', '.join(f'{k}={v}' for k, v in ROLES.items())}")
+    print(f"    indices: 0 = neutral ALL(const), 1..{N_WORDS} = words, "
+          f"{N_WORDS + 1}..{N_WORDS + len(ROLES)} = roles")
+    print(f"    |cos| off-diagonal: max {st['max_abs_cos']:.4f}, "
+          f"rms {st['rms_cos']:.4f}")
+    print(f"    random ±1 gives {st['theory_rms']:.4f}; "
+          f"Hadamard gives exactly 0")
     if kind == "hash":
-        print(f"    (то есть 500 слов — почти ортогональны: {st['rms_cos']:.3f} "
-              f"вместо 0 — это и есть VSA-свойство)")
+        print(f"    (500 words are near-orthogonal: {st['rms_cos']:.3f} "
+              f"instead of 0, which is the VSA property)")
     print()
     return {
         "kind": kind, "width": width, "words": N_WORDS,
@@ -88,59 +88,59 @@ def print_task_header(task: WordTask, ds, lex_info: dict) -> None:
     tr = task.rows("train")
     un = task.rows("unseen")
     sx, sy = ds.checksums()
-    print(f"  Задача {task.name}:")
-    print(f"    каналов: {ds.n_channels} ({', '.join(task.channels)}), "
-          f"глубина вывода: {task.depth}")
-    print(f"    строк: {ds.n_rows}  "
-          f"(троек: {task.n_triples}, простых: {min(task.n_simple, task.n_triples)}, "
-          f"составных: {task.n_triples - min(task.n_simple, task.n_triples)})")
-    print(f"    обучение: {tr.n_rows} строк ({100 * tr.n_rows / ds.n_rows:.1f}%), "
-          f"незнакомые слова: {un.n_rows} ({100 * un.n_rows / ds.n_rows:.1f}%)")
-    print(f"    диапазон значений: [{ds.x.min():.0f}, {ds.x.max():.0f}]  "
-          f"(сумма до ±{3 * task.n_clauses} — это нормально для суперпозиции)")
-    print(f"    контрольные суммы: x = {sx:.4f}, y = {sy:.4f}")
-    print(f"    (те же числа печатает C++ — так видно, что таблица одна)")
+    print(f"  Task {task.name}:")
+    print(f"    channels: {ds.n_channels} ({', '.join(task.channels)}), "
+          f"output depth: {task.depth}")
+    print(f"    rows: {ds.n_rows}  "
+          f"(triples: {task.n_triples}, simple: {min(task.n_simple, task.n_triples)}, "
+          f"composite: {task.n_triples - min(task.n_simple, task.n_triples)})")
+    print(f"    train: {tr.n_rows} rows ({100 * tr.n_rows / ds.n_rows:.1f}%), "
+          f"unseen words: {un.n_rows} ({100 * un.n_rows / ds.n_rows:.1f}%)")
+    print(f"    value range: [{ds.x.min():.0f}, {ds.x.max():.0f}]  "
+          f"(sums up to ±{3 * task.n_clauses} are normal for superposition)")
+    print(f"    checksums: x = {sx:.4f}, y = {sy:.4f}")
+    print(f"    (C++ prints the same numbers, so the table is identical)")
     print()
 
 
 def print_result(res, analysis: dict) -> None:
     g = res.graph
-    print(f"  Структура (найдена градиентом, не написана руками):")
+    print(f"  Structure (found by gradient, not hand-written):")
     for line in g.text().splitlines():
         print(f"    {line}")
     print()
-    print(f"    узлов: {g.n_nodes}, связей: {2 * g.n_nodes}, параметров: 0 "
-          f"(узлы выбирают операцию, весов нет)")
-    print(f"    сошлось за {res.seconds:.1f} c, рестартов: {res.config.restarts}, "
-          f"потеря: {res.config.loss}, базис: {res.config.ops}")
+    print(f"    nodes: {g.n_nodes}, edges: {2 * g.n_nodes}, parameters: 0 "
+          f"(nodes choose an operation; there are no weights)")
+    print(f"    converged in {res.seconds:.1f} s, restarts: {res.config.restarts}, "
+          f"loss: {res.config.loss}, basis: {res.config.ops}")
     print()
-    print(f"    точность:            {analysis['accuracy'] * 100:6.2f}%  "
+    print(f"    accuracy:            {analysis['accuracy'] * 100:6.2f}%  "
           f"({analysis['correct']}/{analysis['rows']})")
     if analysis["accuracy_seen"] is not None:
-        print(f"      знакомые слова:    {analysis['accuracy_seen'] * 100:6.2f}%  "
-              f"({analysis['rows_seen']} строк)")
+        print(f"      seen words:        {analysis['accuracy_seen'] * 100:6.2f}%  "
+              f"({analysis['rows_seen']} rows)")
     if analysis["accuracy_unseen"] is not None:
-        print(f"      незнакомые слова:  {analysis['accuracy_unseen'] * 100:6.2f}%  "
-              f"({analysis['rows_unseen']} строк)  <- перенос на новые слова")
+        print(f"      unseen words:      {analysis['accuracy_unseen'] * 100:6.2f}%  "
+              f"({analysis['rows_unseen']} rows)  <- transfer to new words")
     roles = analysis["by_role"]
-    print("      по ролям:          " + ",  ".join(
+    print("      by role:           " + ",  ".join(
         f"{k} {v * 100:.2f}%" for k, v in roles.items() if v is not None))
     depths = analysis["by_depth"]
-    if depths["простая"] is not None and depths["составная"] is not None:
-        print(f"      простая/составная: {depths['простая'] * 100:.2f}% / "
-              f"{depths['составная'] * 100:.2f}%")
+    if depths["simple"] is not None and depths["composite"] is not None:
+        print(f"      simple/composite: {depths['simple'] * 100:.2f}% / "
+              f"{depths['composite'] * 100:.2f}%")
     print()
-    print(f"    косинус правильного слова: {analysis['mean_cos']:.4f}   "
-          f"теория 1/√k = {analysis['cos_theory']:.4f}")
-    print(f"    отрыв от второго слова:    мин {analysis['min_margin']:+.4f}, "
-          f"медиана {analysis['median_margin']:+.4f}")
-    print(f"    все отрывы положительны — ошибки нет ни на одной строке"
+    print(f"    cosine of the correct word: {analysis['mean_cos']:.4f}   "
+          f"theory 1/sqrt(k) = {analysis['cos_theory']:.4f}")
+    print(f"    margin to the second word: min {analysis['min_margin']:+.4f}, "
+          f"median {analysis['median_margin']:+.4f}")
+    print(f"    all margins are positive; there are no errors on any row"
           if analysis["min_margin"] > 0 else
-          f"    ВНИМАНИЕ: есть строки с отрицательным отрывом")
+          f"    WARNING: some rows have a negative margin")
     print()
-    verdict = "граф решает задачу полностью (100%)" if analysis["accuracy"] >= 1.0 \
-        else "граф НЕ решает задачу полностью"
-    print(f"    ВЕРДИКТ: {verdict}")
+    verdict = "the graph solves the task completely (100%)" if analysis["accuracy"] >= 1.0 \
+        else "the graph does NOT solve the task completely"
+    print(f"    VERDICT: {verdict}")
     print()
 
 
@@ -156,12 +156,12 @@ def print_demo(res, ds, rows: int = 8) -> None:
             picks.extend(int(i) for i in idx[: max(1, rows // 3)])
     picks = picks[:rows]
     pred, cos = g.predict(ds.x[picks])
-    print(f"  Примеры (ответ ищется среди {N_WORDS} слов):")
-    print(f"    {'фраза':44s} {'вопрос':12s} {'ожидание':10s} {'ответ':10s} "
-          f"{'cos':>6s} {'отрыв':>7s}")
+    print(f"  Examples (answer searched among {N_WORDS} words):")
+    print(f"    {'phrase':44s} {'question':12s} {'expected':10s} {'answer':10s} "
+          f"{'cos':>6s} {'margin':>7s}")
     for k, i in enumerate(picks):
         y = int(ds.y[i])
-        rl = ["кто", "что делает", "что"][int(ds.role[i])]
+        rl = ["who", "does what", "what"][int(ds.role[i])]
         p = int(pred[k])
         good = " " if p == y else "!"
         print(f"    {ds.triple_text(i):44s} {rl:12s} {ds.task.lexicon.word(y):10s} "
@@ -222,7 +222,7 @@ def run_task(task: WordTask, cfg: WordTrainConfig, out_dir: Path | None,
         }
         path = graph.save(out_dir / f"{task.name}.json")
         export = str(path)
-        print(f"    граф записан: {path}")
+        print(f"    graph written: {path}")
 
     return {
         "task": task.name,
@@ -270,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = None if args.no_write else Path(args.out_dir or GRAPHS_DIR)
 
     print("=" * 70)
-    print("  WORD2CONCEPT — граф на реальных словах (этап 6)")
+    print("  WORD2CONCEPT: graph on real words (stage 6)")
     print("=" * 70)
     print()
 
@@ -297,12 +297,12 @@ def main(argv: list[str] | None = None) -> int:
     solved = all(r["solved"] for r in results.values())
 
     print("=" * 70)
-    print(f"  ИТОГ: {len(results)} задач за {total:.2f} c, "
-          f"{'все решены на 100%' if solved else 'НЕ все решены'}")
+    print(f"  TOTAL: {len(results)} tasks in {total:.2f} s, "
+          f"{'all solved at 100%' if solved else 'NOT all solved'}")
     print("=" * 70)
     print()
-    print(f"  {'задача':8s} {'узлов':>6s} {'строк':>7s} {'точность':>9s} "
-          f"{'незнакомые':>11s} {'cos':>7s} {'теория':>7s} {'c':>6s}")
+    print(f"  {'task':8s} {'nodes':>6s} {'rows':>7s} {'accuracy':>9s} "
+          f"{'unseen':>11s} {'cos':>7s} {'theory':>7s} {'s':>6s}")
     for name, r in results.items():
         unseen = r["accuracy_unseen"]
         print(f"  {name:8s} {r['nodes']:6d} {r['rows']:7d} "
@@ -335,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-        print(f"  сводка записана: {path}")
+        print(f"  summary written: {path}")
         print()
 
     return 0 if solved else 1

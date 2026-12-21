@@ -53,7 +53,7 @@ def apply_concept(op: str, a: np.ndarray, b: np.ndarray, thr: float) -> np.ndarr
         return (a + b).astype(np.float32)
     if op == "MINUS":
         return (a - b).astype(np.float32)
-    raise ValueError(f"операция {op!r} не определена в концепт-базисе")
+    raise ValueError(f"operation {op!r} is not defined in the concept basis")
 
 
 def arity_of(op: str) -> int:
@@ -231,7 +231,7 @@ class HardConceptGraph:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "HardConceptGraph":
         if data.get("mode") != MODE:
-            raise ValueError("файл не в концепт-режиме")
+            raise ValueError("file is not in concept mode")
         channels = tuple(data["channels"])
         nodes = data["nodes"]
         ops, src, thr = [], [], []
@@ -240,7 +240,7 @@ class HardConceptGraph:
             if op == "INPUT":
                 continue
             if op not in CONCEPT_OPS:
-                raise ValueError(f"неизвестная концепт-операция: {op!r}")
+                raise ValueError(f"unknown concept operation: {op!r}")
             ops.append(op)
             src.append((int(node["in"][0]), int(node["in"][1])))
             thr.append(float(node.get("thr", 0.0)))
@@ -272,11 +272,11 @@ class HardConceptGraph:
         """Check that the dataset spec agrees with the graph."""
         task = CONCEPT_TASKS[self.task]
         if task.width != self.width:
-            raise ValueError("ширина в графе не совпадает с задачей")
+            raise ValueError("graph width does not match the task")
         if tuple(task.channels) != tuple(self.channels):
-            raise ValueError("каналы в графе не совпадают с задачей")
+            raise ValueError("graph channels do not match the task")
         if task.query_channel != self.query_channel:
-            raise ValueError("канал запроса не совпадает с задачей")
+            raise ValueError("query channel does not match the task")
 
 
 @dataclass

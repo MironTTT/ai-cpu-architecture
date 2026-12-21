@@ -156,12 +156,12 @@ def download_glove(dim: int, verbose: bool = True) -> Path:
     gz.parent.mkdir(parents=True, exist_ok=True)
     url = GLOVE_URLS[dim]
     if verbose:
-        print(f"  качаю {url}")
+        print(f"  downloading {url}")
     t0 = time.perf_counter()
     urllib.request.urlretrieve(url, gz)
     if verbose:
-        print(f"  готово: {gz.stat().st_size / 1e6:.0f} МБ за "
-              f"{time.perf_counter() - t0:.0f} c")
+        print(f"  done: {gz.stat().st_size / 1e6:.0f} MB in "
+              f"{time.perf_counter() - t0:.0f} s")
     return gz
 
 
@@ -178,7 +178,7 @@ def read_glove_gz(path: str | Path, dim: int) -> tuple[list[str], np.ndarray]:
         header = f.readline().split()
         n_declared, d_declared = int(header[0]), int(header[1])
         if d_declared != dim:
-            raise ValueError(f"в файле {d_declared} компонент, ожидалось {dim}")
+            raise ValueError(f"file declares {d_declared} components, expected {dim}")
         buf: list[str] = []
         for line in f:
             sp = line.find(" ")
@@ -194,7 +194,7 @@ def read_glove_gz(path: str | Path, dim: int) -> tuple[list[str], np.ndarray]:
     mat = np.concatenate(chunks)
     if mat.size != n_declared * dim:
         raise ValueError(
-            f"разобрано {mat.size // dim} строк, в заголовке {n_declared}"
+            f"parsed {mat.size // dim} rows, header declares {n_declared}"
         )
     return words, mat.reshape(n_declared, dim)
 
@@ -213,7 +213,7 @@ def load_glove(
     if not gz.exists():
         if not download:
             raise FileNotFoundError(
-                f"нет {gz}; запустите с --download или скачайте {GLOVE_URLS[dim]}"
+                f"missing {gz}; run with --download or download {GLOVE_URLS[dim]}"
             )
         download_glove(dim, verbose=verbose)
     t0 = time.perf_counter()
@@ -221,8 +221,8 @@ def load_glove(
     np.save(npy, mat)
     words_path.write_text("\n".join(words), encoding="utf-8")
     if verbose:
-        print(f"  разобрано {len(words)} слов × {dim} за "
-              f"{time.perf_counter() - t0:.0f} c")
+        print(f"  parsed {len(words)} words x {dim} in "
+              f"{time.perf_counter() - t0:.0f} s")
     return words, mat
 
 
@@ -249,7 +249,7 @@ def build_vocabulary(
     index = {w: i for i, w in enumerate(glove_words)}
     missing_core = [w for w in WORDS if w not in index]
     if missing_core:
-        raise ValueError(f"в GloVe-{dim} нет слов этапа 6: {missing_core}")
+        raise ValueError(f"GloVe-{dim} is missing stage 6 words: {missing_core}")
 
     out: list[str] = []
     known: set[str] = set()
@@ -258,7 +258,7 @@ def build_vocabulary(
         if word in known or len(out) >= n_words:
             return
         if word not in index:
-            raise ValueError(f"курируемого слова {word!r} нет в GloVe-{dim}")
+            raise ValueError(f"curated word {word!r} is not in GloVe-{dim}")
         out.append(word)
         known.add(word)
 
@@ -274,7 +274,7 @@ def build_vocabulary(
         add(w)
     if missing_curated:
         raise ValueError(
-            f"курируемых слов нет в GloVe-{dim}: {sorted(set(missing_curated))}"
+            f"curated words missing from GloVe-{dim}: {sorted(set(missing_curated))}"
         )
 
     for w in glove_words:                      # file order is frequency order
@@ -287,9 +287,9 @@ def build_vocabulary(
         add(w)
 
     if len(out) != n_words:
-        raise ValueError(f"словарь получился на {len(out)} слов, нужно {n_words}")
+        raise ValueError(f"vocabulary has {len(out)} words, expected {n_words}")
     if tuple(out[: len(WORDS)]) != WORDS:
-        raise AssertionError("индексы слов этапа 6 сдвинулись")
+        raise AssertionError("stage 6 word indices changed")
     return tuple(out)
 
 
@@ -425,13 +425,13 @@ class SemanticSpace:
         r = self.retention
         tail = ""
         if self.variant == "shuf":
-            tail = " [абляция: векторы перемешаны между словами]"
+            tail = " [ablation: vectors shuffled across words]"
         elif self.variant == "rand":
-            tail = " [абляция: случайные ±1 вместо GloVe]"
+            tail = " [ablation: random ±1 instead of GloVe]"
         return (
-            f"GloVe-{self.dim} -> {self.quantize} → {self.width} компонент, "
-            f"слов {self.n_words}, ролей {self.n_roles}; "
-            f"сохранение геометрии: corr(cos)={r.get('corr', 0):.4f}, "
+            f"GloVe-{self.dim} -> {self.quantize} -> {self.width} components, "
+            f"words {self.n_words}, roles {self.n_roles}; "
+            f"geometry retention: corr(cos)={r.get('corr', 0):.4f}, "
             f"NN@1={100 * r.get('nn', 0):.1f}%{tail}"
         )
 
@@ -486,11 +486,11 @@ class SemanticSpace:
     ) -> "SemanticSpace":
         """Build a codebook from scratch (slow: SVD + 400k lines)."""
         if quantize not in QUANTIZE:
-            raise ValueError(f"неизвестное квантование: {quantize!r}")
+            raise ValueError(f"unknown quantization: {quantize!r}")
         if variant not in VARIANTS:
-            raise ValueError(f"неизвестная абляция: {variant!r}")
+            raise ValueError(f"unknown ablation: {variant!r}")
         if width < 4 or (width & (width - 1)):
-            raise ValueError(f"ширина должна быть степенью двойки, получено {width}")
+            raise ValueError(f"width must be a power of two, got {width}")
         vocab = build_vocabulary(dim=dim, n_words=n_words, verbose=verbose)
         glove_words, glove_mat = load_glove(dim, verbose=verbose)
         index = {w: i for i, w in enumerate(glove_words)}
@@ -634,7 +634,7 @@ def get_semantic_space(kind: str = "glove100-dense", width: int = 512) -> Semant
     path = space_path(kind, width)
     if not path.exists():
         if not kind.startswith("glove"):
-            raise ValueError(f"неизвестный кодбук: {kind!r}")
+            raise ValueError(f"unknown codebook: {kind!r}")
         parts = kind[len("glove"):].split("-")
         dim_text = parts[0]
         quantize = parts[1] if len(parts) > 1 and parts[1] else "dense"

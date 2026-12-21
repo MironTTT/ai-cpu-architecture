@@ -22,11 +22,11 @@ def _ensure_runtime() -> None:
         return
     venv = ROOT / ".venv" / "Scripts" / "python.exe"
     if venv.exists() and Path(sys.executable).resolve() != venv.resolve():
-        print(f"[cli] нет torch, перезапуск через {venv}", file=sys.stderr)
+        print(f"[cli] torch not found, restarting via {venv}", file=sys.stderr)
         os.execv(str(venv), [str(venv), *sys.argv])
     raise SystemExit(
-        "нужен torch: запустите .\\.venv\\Scripts\\python.exe cli.py ... "
-        "или установите torch в текущий интерпретатор"
+        "torch is required: run .\\.venv\\Scripts\\python.exe cli.py ... "
+        "or install torch in the current interpreter"
     )
 
 

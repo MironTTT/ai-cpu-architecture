@@ -39,7 +39,7 @@ def apply_int(op: str, a: int, b: int) -> int:
         return a * b
     if op == "COPY":
         return a
-    raise ValueError(f"операция {op!r} не исполняется целочисленно")
+    raise ValueError(f"operation {op!r} is not integer-executable")
 
 
 def apply_float(op: str, a: float, b: float, thr: float = 0.5) -> float:
@@ -66,7 +66,7 @@ def apply_float(op: str, a: float, b: float, thr: float = 0.5) -> float:
         return 0.5 * (a + b)
     if op == "THRESHOLD":
         return 1.0 if a >= thr else 0.0
-    raise ValueError(f"неизвестная операция: {op!r}")
+    raise ValueError(f"unknown operation: {op!r}")
 
 
 def arity_of(op: str) -> int:
@@ -190,7 +190,7 @@ class HardGraph:
             elif op == "COPY":
                 v = va
             else:
-                raise ValueError(f"операция {op!r} не исполняется целочисленно")
+                raise ValueError(f"operation {op!r} is not integer-executable")
             vals.append(v)
         return np.stack([vals[o] for o in self.outputs], axis=1)
 
@@ -214,7 +214,7 @@ class HardGraph:
             elif op == "COPY":
                 v = va
             else:
-                raise ValueError(f"операция {op!r} не исполняется целочисленно")
+                raise ValueError(f"operation {op!r} is not integer-executable")
             vals.append(v)
         return np.stack(vals, axis=1)
 
@@ -243,7 +243,7 @@ class HardGraph:
             elif op == "THRESHOLD":
                 v = (va >= t).astype(np.float32)
             else:
-                raise ValueError(f"неизвестная операция: {op!r}")
+                raise ValueError(f"unknown operation: {op!r}")
             vals.append(v)
         return np.stack([vals[o] for o in self.outputs], axis=1)
 
@@ -367,7 +367,7 @@ class HardGraph:
     def load(cls, path: str | Path) -> "HardGraph":
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         if data.get("format") != FORMAT:
-            raise ValueError(f"это не {FORMAT}-файл: {path}")
+            raise ValueError(f"this is not a {FORMAT} file: {path}")
 
         ops: list[str] = []
         src: list[tuple[int, int]] = []
@@ -377,7 +377,7 @@ class HardGraph:
             if op == "INPUT":
                 continue
             if op not in ALL_OPS:
-                raise ValueError(f"неизвестная операция: {op!r}")
+                raise ValueError(f"unknown operation: {op!r}")
             ops.append(op)
             ins = node.get("in", [])
             a = int(ins[0]) if ins else 0

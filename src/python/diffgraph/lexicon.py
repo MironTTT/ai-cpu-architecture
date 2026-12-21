@@ -180,12 +180,12 @@ class Lexicon:
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
-            raise ValueError(f"неизвестный кодбук: {self.kind!r}; есть {KINDS}")
+            raise ValueError(f"unknown codebook: {self.kind!r}; expected one of {KINDS}")
         if self.width < 4 or (self.width & (self.width - 1)):
-            raise ValueError(f"ширина должна быть степенью двойки, получено {self.width}")
+            raise ValueError(f"width must be a power of two, got {self.width}")
         if N_VECTORS > self.width:
             raise ValueError(
-                f"в кодбук не помещаются {N_VECTORS} векторов при ширине {self.width}"
+                f"cannot fit {N_VECTORS} vectors in a codebook of width {self.width}"
             )
         object.__setattr__(self, "_mat", self._build())
 
@@ -242,10 +242,10 @@ class Lexicon:
     def describe(self) -> str:
         s = self.gram_stats()
         return (
-            f"кодбук={self.kind} ширина={self.width} слов={N_WORDS} ролей={len(ROLES)}; "
-            f"|cos| вне диагонали: макс {s['max_abs_cos']:.3f}, "
-            f"среднеквадратично {s['rms_cos']:.4f} "
-            f"(у случайных ±1 ожидается ~{s['theory_rms']:.4f})"
+            f"codebook={self.kind} width={self.width} words={N_WORDS} roles={len(ROLES)}; "
+            f"|cos| off-diagonal: max {s['max_abs_cos']:.3f}, "
+            f"rms {s['rms_cos']:.4f} "
+            f"(random ±1 gives ~{s['theory_rms']:.4f})"
         )
 
 
@@ -258,23 +258,23 @@ def validate() -> None:
     A word in both lists would silently make the "500 words" claim false.
     """
     if len(NOUNS) != 400:
-        raise ValueError(f"существительных должно быть 400, а не {len(NOUNS)}")
+        raise ValueError(f"expected 400 nouns, got {len(NOUNS)}")
     if len(VERBS) != 100:
-        raise ValueError(f"глаголов должно быть 100, а не {len(VERBS)}")
+        raise ValueError(f"expected 100 verbs, got {len(VERBS)}")
     if len(set(NOUNS)) != len(NOUNS):
         dup = sorted({w for w in NOUNS if NOUNS.count(w) > 1})
-        raise ValueError(f"повторы среди существительных: {dup}")
+        raise ValueError(f"duplicate nouns: {dup}")
     if len(set(VERBS)) != len(VERBS):
         dup = sorted({w for w in VERBS if VERBS.count(w) > 1})
-        raise ValueError(f"повторы среди глаголов: {dup}")
+        raise ValueError(f"duplicate verbs: {dup}")
     both = sorted(set(NOUNS) & set(VERBS))
     if both:
-        raise ValueError(f"слова одновременно существительные и глаголы: {both}")
+        raise ValueError(f"words that are both nouns and verbs: {both}")
     for w in WORDS:
         if not w.isalpha() or not w.islower():
-            raise ValueError(f"слово должно быть строчными буквами: {w!r}")
+            raise ValueError(f"word must be lowercase: {w!r}")
     if N_VECTORS > DEFAULT_WIDTH:
-        raise ValueError("векторы не помещаются в кодбук ширины по умолчанию")
+        raise ValueError("vectors do not fit in a codebook of the default width")
 
 
 def from_embeddings(
@@ -291,9 +291,9 @@ def from_embeddings(
     """
     x = np.asarray(matrix, dtype=np.float64)
     if x.ndim != 2:
-        raise ValueError("ожидалась матрица [слов, размерность]")
+        raise ValueError("expected a matrix of shape [words, dimension]")
     if x.shape[0] != len(words):
-        raise ValueError("число строк матрицы не совпало с числом слов")
+        raise ValueError("matrix row count does not match the word count")
     x = x - x.mean(axis=0, keepdims=True)
 
     d = x.shape[1]
@@ -343,5 +343,5 @@ if __name__ == "__main__":       # pragma: no cover - manual check
         lex = get_lexicon(kind)
         print(lex.describe())
     lex = get_lexicon("hash")
-    print("слова:", ", ".join(lex.word(i) for i in range(8)), "…")
-    print("роли:", {name: int(i) for name, i in ROLES.items()})
+    print("words:", ", ".join(lex.word(i) for i in range(8)), "...")
+    print("roles:", {name: int(i) for name, i in ROLES.items()})

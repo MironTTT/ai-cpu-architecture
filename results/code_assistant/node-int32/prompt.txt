@@ -1,6 +1,6 @@
 You are working in a C++17 project. Below are only the target type `Node` and the definitions of the types and functions it uses, extracted by cpp_ast.py from src\cpp\graph.h. Other file content is omitted.
 
-Task: Замени в структуре Node тип int на int32_t. Если поля Node уже используют int32_t, верни структуру без изменений.
+Task: Replace the int type in the Node struct with int32_t. If the Node fields already use int32_t, return the struct unchanged.
 
 Output rules:
 - Return the complete modified type `Node`, including its declaration.

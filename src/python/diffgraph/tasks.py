@@ -56,7 +56,7 @@ class Parity(Task):
         object.__setattr__(self, "name", f"parity{n_bits}")
         object.__setattr__(self, "n_inputs", n_bits)
         object.__setattr__(self, "n_outputs", 1)
-        object.__setattr__(self, "description", f"чётность {n_bits} бит (XOR всех входов)")
+        object.__setattr__(self, "description", f"parity of {n_bits} bits (XOR of all inputs)")
         object.__setattr__(self, "n_bits", n_bits)
 
     def evaluate(self, bits: tuple[int, ...]) -> list[int]:
@@ -82,8 +82,8 @@ class AddN(Task):
         object.__setattr__(
             self,
             "description",
-            f"сложение двух {n_bits}-битных чисел "
-            f"({2 * n_bits} входов -> {n_bits + 1} выходов)",
+            f"addition of two {n_bits}-bit numbers "
+            f"({2 * n_bits} inputs -> {n_bits + 1} outputs)",
         )
         object.__setattr__(self, "n_bits", n_bits)
 
@@ -131,7 +131,7 @@ class Majority(Task):
         object.__setattr__(
             self,
             "description",
-            f"большинство из {n_bits} бит (1, если среднее входов >= 0.5)",
+            f"majority of {n_bits} bits (1 if the mean of the inputs >= 0.5)",
         )
         object.__setattr__(self, "n_bits", n_bits)
 
@@ -152,5 +152,5 @@ def get_task(name: str) -> Task:
         return TASKS[name]
     except KeyError:
         raise SystemExit(
-            f"Неизвестная задача: {name!r}. Доступны: {', '.join(sorted(TASKS))}"
+            f"Unknown task: {name!r}. Available: {', '.join(sorted(TASKS))}"
         ) from None

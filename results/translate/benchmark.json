@@ -5,7 +5,7 @@
   "python": "3.14.7",
   "platform": "Windows-11-10.0.26300-SP0",
   "cpu_count": 12,
-  "model": "all-MiniLM-L6-v2, 384 компонент, backend=local-bert, модель=E:\\PythonProjects\\ai-cpu-architecture\\models\\minilm",
+  "model": "all-MiniLM-L6-v2, 384 components, backend=local-bert, model=E:\\PythonProjects\\ai-cpu-architecture\\models\\minilm",
   "load_seconds": 0.13169169999991936,
   "projector": {
     "format": "diffgraph-text2concept",
@@ -454,6 +454,6 @@
     "median_cpp_core_ms": 0.29361378149999995,
     "median_cpp_wall_ms": 44.20669999990423,
     "all_hits": true,
-    "note": "C++ ядро не включает запуск процесса; wall — включает."
+    "note": "C++ core excludes process startup; wall includes it."
   }
 }

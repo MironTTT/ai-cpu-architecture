@@ -23,9 +23,9 @@ MAX_DEPTH = 8
 STEP_TEMPERATURE = 0.8
 MAX_ITERATIONS = 40 
 
-print("Загружаю модель...")
+print("Loading model...")
 llm = Llama(model_path=str(MODEL_PATH), n_ctx=4096, n_threads=N_THREADS, verbose=False)
-print("Модель загружена.\n")
+print("Model loaded.\n")
 
 
 @dataclass
@@ -48,7 +48,7 @@ class Node:
 
 
 def extract_answer(text: str) -> Optional[str]:
-    m = re.search(r"[Оо]твет[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
+    m = re.search(r"[Aa]nswer[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
     if not m:
         return None
     return m.group(1).replace(",", "").replace(".", "").strip()
@@ -83,13 +83,13 @@ def build_step_prompt(problem: str, partial: str) -> str:
     if not partial:
         return (
             f"{problem}\n\n"
-            "Реши задачу пошагово. Начни с первого шага. "
-            "Когда получишь итоговый ответ, напиши 'Ответ: <число>'."
+            "Solve the problem step by step. Start with the first step. "
+            "When you have the final answer, write 'Answer: <number>'."
         )
     return (
         f"{problem}\n\n"
-        f"Решение до сих пор:\n{partial}\n\n"
-        "Продолжи решение следующим шагом. Если ответ уже получен — напиши 'Ответ: <число>'."
+        f"Partial solution so far:\n{partial}\n\n"
+        "Continue the solution with the next step. If the answer is already known, write 'Answer: <number>'."
     )
 
 
@@ -106,10 +106,10 @@ def generate_step(prompt: str):
 
 def self_evaluate(problem: str, step_text: str):
     prompt = (
-        f"Задача: {problem}\n\n"
-        f"Последний шаг рассуждения:\n{step_text}\n\n"
-        "Насколько этот шаг логически верный и ведёт к правильному ответу? "
-        "Ответь ТОЛЬКО числом от 0.0 до 1.0:"
+        f"Problem: {problem}\n\n"
+        f"Last reasoning step:\n{step_text}\n\n"
+        "How logically correct is this step and does it lead to the right answer? "
+        "Reply with ONLY a number from 0.0 to 1.0:"
     )
     out = llm.create_chat_completion(
         messages=[{"role": "user", "content": prompt}],
@@ -183,7 +183,7 @@ def mcts_solve(problem: str):
             child = Node(text=new_text, parent=node, depth=node.depth + 1)
 
             ans = extract_answer(new_text)
-            if ans and "Ответ" in step_text:
+            if ans and "Answer" in step_text:
                 child.is_terminal = True
                 child.answer = ans
 
@@ -222,7 +222,7 @@ def mcts_solve(problem: str):
 def main():
     from datasets import load_dataset
 
-    print(f"Загружаю GSM8K, первые {N_TASKS} задач...")
+    print(f"Loading GSM8K, first {N_TASKS} tasks...")
     ds = load_dataset("openai/gsm8k", "main", split="test").select(range(N_TASKS))
 
     try:
@@ -231,7 +231,7 @@ def main():
         baseline_by_i = {r["i"]: r for r in baseline_data["results"]}
     except FileNotFoundError:
         baseline_by_i = {}
-        print("WARNING: baseline_results.json не найден — сравнение не будет\n")
+        print("WARNING: baseline_results.json not found, no comparison will be made\n")
 
     correct = 0
     total_completion = 0
@@ -274,20 +274,20 @@ def main():
     avg_total = total_tokens_all / len(ds)
 
     print("\n" + "=" * 60)
-    print("РЕЗУЛЬТАТ MCTS")
+    print("MCTS RESULT")
     print("=" * 60)
     print(f"Accuracy:                  {accuracy:.3f}  ({correct}/{len(ds)})")
-    print(f"Ср. completion-токенов:    {avg_comp:.0f} / задача")
-    print(f"Ср. total-токенов:         {avg_total:.0f} / задача")
-    print(f"Время:                     {time.time() - t0:.0f} сек")
+    print(f"Avg. completion tokens:    {avg_comp:.0f} / task")
+    print(f"Avg. total tokens:         {avg_total:.0f} / task")
+    print(f"Time:                      {time.time() - t0:.0f} s")
 
     if baseline_by_i:
         n = min(len(ds), max(baseline_by_i.keys()))
         base_correct = sum(1 for i in range(1, n + 1) if baseline_by_i.get(i, {}).get("correct", False))
         base_acc = base_correct / n
         print("\n" + "-" * 60)
-        print(f"Baseline на тех же {n} задачах: {base_acc:.3f}  ({base_correct}/{n})")
-        print(f"Δ accuracy (MCTS - baseline): {(accuracy - base_acc) * 100:+.1f} п.п.")
+        print(f"Baseline on the same {n} tasks: {base_acc:.3f}  ({base_correct}/{n})")
+        print(f"Δ accuracy (MCTS - baseline): {(accuracy - base_acc) * 100:+.1f} points")
         print("-" * 60)
 
     OUTPUT_PATH = RESULTS_DIR / "mcts_results.json"
@@ -304,7 +304,7 @@ def main():
             "results": results,
         }, f, ensure_ascii=False, indent=2)
 
-    print(f"\nСохранено в {OUTPUT_PATH}")
+    print(f"\nSaved to {OUTPUT_PATH}")
 
 
 if __name__ == "__main__":

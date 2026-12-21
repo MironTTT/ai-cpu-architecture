@@ -36,10 +36,10 @@ BENCH_CASES: tuple[tuple[str, str], ...] = (
 )
 
 MODE_LABELS = {
-    "analogy-graph": "аналогия (граф)",
-    "expression": "выражение",
-    "concept": "концепт",
-    "sum": "сумма",
+    "analogy-graph": "analogy (graph)",
+    "expression": "expression",
+    "concept": "concept",
+    "sum": "sum",
 }
 
 
@@ -54,57 +54,57 @@ def _setup_console() -> None:
 
 def _fmt_time(ms: float) -> str:
     if ms < 0.001:
-        return f"{ms * 1e6:.1f} нс"
+        return f"{ms * 1e6:.1f} ns"
     if ms < 1.0:
-        return f"{ms * 1000:.1f} мкс"
-    return f"{ms:.2f} мс"
+        return f"{ms * 1000:.1f} us"
+    return f"{ms:.2f} ms"
 
 
 def _mode_label(mode: str) -> str:
     if mode.startswith("relation:"):
-        return f"отношение: {mode.split(':', 1)[1]}"
+        return f"relation: {mode.split(':', 1)[1]}"
     return MODE_LABELS.get(mode, mode)
 
 
 def _print_result(result, show_top: bool = True, show_cpp: bool = False) -> None:
-    print(f"\n  запрос:   {result.expression}")
-    print(f"  режим:    {_mode_label(result.mode)}")
+    print(f"\n  query:      {result.expression}")
+    print(f"  mode:       {_mode_label(result.mode)}")
     if result.graph:
-        print(f"  граф:     {Path(result.graph).name}")
+        print(f"  graph:      {Path(result.graph).name}")
     if result.exclude:
-        print(f"  исключено: {', '.join(result.exclude)}")
+        print(f"  excluded:   {', '.join(result.exclude)}")
     if result.oov:
-        print(f"  вне словаря: {', '.join(result.oov)} "
-              f"(вектор построен, но ответ — из 2000 слов кодбука)")
-    margin = f"   (запас {result.margin:+.4f})" if len(result.top) > 1 else ""
-    print(f"  ответ:    {result.best_word}   cos={result.best_cos:+.4f}{margin}")
+        print(f"  out of vocabulary: {', '.join(result.oov)} "
+              f"(a vector was built, but the answer comes from 2000 codebook words)")
+    margin = f"   (margin {result.margin:+.4f})" if len(result.top) > 1 else ""
+    print(f"  answer:     {result.best_word}   cos={result.best_cos:+.4f}{margin}")
     if show_top and len(result.top) > 1:
-        print("  топ:")
+        print("  top:")
         for i, item in enumerate(result.top, 1):
             mark = "  <-" if i == 1 else ""
             print(f"    {i}. {item['word']:<18} cos={item['cos']:+.4f}{mark}")
     t = result.timings
-    graph_note = ("без графа" if t["cpp_graph_us"] <= 0
-                  else f"граф {_fmt_time(t['cpp_graph_us'] / 1000)}")
-    print("  время:")
-    print(f"    MiniLM + проекция  {_fmt_time(t['neuro_ms']):>10}")
-    print(f"    C++ ядро           {_fmt_time(t['cpp_total_us'] / 1000):>10}"
+    graph_note = ("no graph" if t["cpp_graph_us"] <= 0
+                  else f"graph {_fmt_time(t['cpp_graph_us'] / 1000)}")
+    print("  time:")
+    print(f"    MiniLM + projection {_fmt_time(t['neuro_ms']):>10}")
+    print(f"    C++ core            {_fmt_time(t['cpp_total_us'] / 1000):>10}"
           f"   ({graph_note})")
-    print(f"    C++ процесс        {_fmt_time(t['cpp_wall_ms']):>10}")
-    print(f"    итого              {_fmt_time(t['total_ms']):>10}")
+    print(f"    C++ process         {_fmt_time(t['cpp_wall_ms']):>10}")
+    print(f"    total               {_fmt_time(t['total_ms']):>10}")
     if show_cpp:
-        print("\n  вывод C++:")
+        print("\n  C++ output:")
         for line in result.cpp.get("_stdout", "").splitlines():
             print(f"    {line}")
 
 
 def _print_demo(translator: Translator, top: int, min_ms: int) -> int:
     print("=" * 70)
-    print("  ДЕМО TEXT-TO-CONCEPT")
+    print("  TEXT-TO-CONCEPT DEMO")
     print("=" * 70)
     print(f"  {translator.describe()}")
-    print(f"  кодбук: {translator.space.n_words} слов × {translator.space.width}, "
-          f"роли: {', '.join(translator.space.role_names())}")
+    print(f"  codebook: {translator.space.n_words} words x {translator.space.width}, "
+          f"roles: {', '.join(translator.space.role_names())}")
 
     rows = []
     ok = True
@@ -116,17 +116,17 @@ def _print_demo(translator: Translator, top: int, min_ms: int) -> int:
         rows.append((text, result, expected, hit))
 
     print("\n" + "-" * 70)
-    print(f"  {'запрос':<22} {'ответ':<14} {'cos':>8} {'запас':>8} "
-          f"{'MiniLM':>9} {'C++ ядро':>10}")
+    print(f"  {'query':<22} {'answer':<14} {'cos':>8} {'margin':>8} "
+          f"{'MiniLM':>9} {'C++ core':>10}")
     for text, r, expected, hit in rows:
-        mark = "" if hit else f"  (ждали {expected})"
+        mark = "" if hit else f"  (expected {expected})"
         print(f"  {text:<22} {r.best_word:<14} {r.best_cos:>+8.4f} "
               f"{r.margin:>+8.4f} {_fmt_time(r.timings['neuro_ms']):>9} "
               f"{_fmt_time(r.timings['cpp_total_us'] / 1000):>10}{mark}")
     print("-" * 70)
-    print("  оба демо сошлись" if ok else "  ВНИМАНИЕ: не все ожидания сошлись")
-    print("  запас — отрыв первого ответа от второго; "
-          "C++ ядро — граф+поиск без запуска процесса")
+    print("  both demos match" if ok else "  WARNING: not all expectations matched")
+    print("  margin is the gap between the first and second answer; "
+          "C++ core is graph + search without process startup")
     print("=" * 70)
     return 0 if ok else 1
 
@@ -143,13 +143,13 @@ def _stats(values: list[float]) -> dict:
 
 def _print_bench(translator: Translator, repeat: int, top: int, min_ms: int) -> int:
     print("=" * 70)
-    print("  ЗАМЕР СКОРОСТИ: нейро-переводчик против графа")
+    print("  SPEED TEST: neural translator vs graph")
     print("=" * 70)
     print(f"  {translator.describe()}")
-    print(f"  повторов на запрос: {repeat}; кодбук: "
+    print(f"  repeats per query: {repeat}; codebook: "
           f"{translator.space.n_words}×{translator.space.width}")
-    print("  MiniLM — кодирование слов + линейный слой + проекция в кодбук;")
-    print("  C++ ядро — исполнение графа и поиск по 2000 словам (без старта).\n")
+    print("  MiniLM encodes words, applies the linear layer and projects into the codebook;")
+    print("  C++ core executes the graph and searches 2000 words (no startup).\n")
 
     payload = {
         "format": "diffgraph-text2concept-bench",
@@ -208,25 +208,25 @@ def _print_bench(translator: Translator, repeat: int, top: int, min_ms: int) -> 
 
         st = case["stats"]
         print(f"  {text}")
-        print(f"    ответ: {last.best_word} (cos={last.best_cos:+.4f}, "
-              f"режим {_mode_label(last.mode)})")
-        print(f"    MiniLM + проекция : median {_fmt_time(st['neuro_ms']['median']):>10}"
+        print(f"    answer: {last.best_word} (cos={last.best_cos:+.4f}, "
+              f"mode {_mode_label(last.mode)})")
+        print(f"    MiniLM + projection: median {_fmt_time(st['neuro_ms']['median']):>10}"
               f"   [{_fmt_time(st['neuro_ms']['min'])} .. "
               f"{_fmt_time(st['neuro_ms']['max'])}]")
         graph_txt = (_fmt_time(st["cpp_graph_ms"]["median"])
-                     if st["cpp_graph_ms"]["median"] > 0 else "нет")
-        print(f"    C++ граф          : median {graph_txt:>10}")
-        print(f"    C++ поиск         : median {_fmt_time(st['cpp_readout_ms']['median']):>10}")
-        print(f"    C++ загрузка      : median {_fmt_time(st['cpp_load_ms']['median']):>10}"
-              f"   (кодбук + граф в новом процессе)")
-        core_label = ("C++ ядро (граф+поиск)" if st["cpp_graph_ms"]["median"] > 0
-                      else "C++ ядро (поиск)")
+                     if st["cpp_graph_ms"]["median"] > 0 else "n/a")
+        print(f"    C++ graph           : median {graph_txt:>10}")
+        print(f"    C++ search          : median {_fmt_time(st['cpp_readout_ms']['median']):>10}")
+        print(f"    C++ load            : median {_fmt_time(st['cpp_load_ms']['median']):>10}"
+              f"   (codebook + graph in a new process)")
+        core_label = ("C++ core (graph+search)" if st["cpp_graph_ms"]["median"] > 0
+                      else "C++ core (search)")
         print(f"    {core_label:<18}: median "
               f"{_fmt_time(st['cpp_core_ms']['median']):>10}")
-        print(f"    C++ с процессом   : median {_fmt_time(st['cpp_wall_ms']['median']):>10}")
-        print(f"    полный цикл       : median {_fmt_time(st['total_ms']['median']):>10}")
-        print(f"    ускорение ядра против нейросети: "
-              f"×{st['neuro_ms']['median'] / max(st['cpp_core_ms']['median'], 1e-9):.1f}")
+        print(f"    C++ with process    : median {_fmt_time(st['cpp_wall_ms']['median']):>10}")
+        print(f"    full cycle          : median {_fmt_time(st['total_ms']['median']):>10}")
+        print(f"    core speedup over the neural path: "
+              f"x{st['neuro_ms']['median'] / max(st['cpp_core_ms']['median'], 1e-9):.1f}")
         print()
 
     # Summary: medians across all queries.
@@ -238,30 +238,30 @@ def _print_bench(translator: Translator, repeat: int, top: int, min_ms: int) -> 
         "median_cpp_core_ms": float(statistics.median(all_core)),
         "median_cpp_wall_ms": float(statistics.median(all_wall)),
         "all_hits": all(c["hit"] for c in payload["cases"]),
-        "note": "C++ ядро не включает запуск процесса; wall — включает.",
+        "note": "C++ core excludes process startup; wall includes it.",
     }
     summary = payload["summary"]
     print("-" * 70)
-    print(f"  медиана нейросети: {_fmt_time(summary['median_neuro_ms'])}; "
-          f"C++ ядро: {_fmt_time(summary['median_cpp_core_ms'])}; "
-          f"с процессом: {_fmt_time(summary['median_cpp_wall_ms'])}")
-    print(f"  ядро быстрее нейросети в "
-          f"×{summary['median_neuro_ms'] / max(summary['median_cpp_core_ms'], 1e-9):.1f} раз")
-    print("  но запуск процесса на Windows стоит десятки миллисекунд —")
-    print("  это цена CLI, а не графа; в одном процессе её нет.")
+    print(f"  neural median: {_fmt_time(summary['median_neuro_ms'])}; "
+          f"C++ core: {_fmt_time(summary['median_cpp_core_ms'])}; "
+          f"with process: {_fmt_time(summary['median_cpp_wall_ms'])}")
+    print(f"  core is faster than the neural path by "
+          f"x{summary['median_neuro_ms'] / max(summary['median_cpp_core_ms'], 1e-9):.1f}x")
+    print("  process startup on Windows costs tens of milliseconds,")
+    print("  which is the CLI cost, not the graph cost; in-process there is none.")
 
     path = TRANSLATE_DIR / "benchmark.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\n  JSON замера: {path}")
+    print(f"\n  Benchmark JSON: {path}")
     print("=" * 70)
     return 0 if summary["all_hits"] else 1
 
 
 def _interactive(translator: Translator, top: int, use_graph: bool,
                  exclude_inputs: bool, min_ms: int) -> int:
-    print("Text-to-Concept. Примеры: king - man + woman | dog eat | doctor work")
-    print("Пустая строка или exit — выход.")
+    print("Text-to-Concept. Examples: king - man + woman | dog eat | doctor work")
+    print("Empty line or exit to quit.")
     while True:
         try:
             text = input("> ").strip()
@@ -276,16 +276,16 @@ def _interactive(translator: Translator, top: int, use_graph: bool,
                                       min_ms=min_ms)
             _print_result(result, show_top=True)
         except (ValueError, KeyError, FileNotFoundError, RuntimeError) as exc:
-            print(f"  ошибка: {exc}")
+            print(f"  error: {exc}")
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="cli.py",
-        description="Text-to-Concept: текст -> MiniLM -> кодбук этапа 7 -> граф C++.",
+        description="Text-to-Concept: text -> MiniLM -> stage 7 codebook -> C++ graph.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "примеры:\n"
+            "examples:\n"
             "  python cli.py \"king - man + woman\"\n"
             "  python cli.py \"dog eat\"\n"
             "  python cli.py --demo\n"
@@ -293,24 +293,24 @@ def build_parser() -> argparse.ArgumentParser:
             "  python cli.py --fit\n"
         ),
     )
-    p.add_argument("query", nargs="*", help="запрос: слова, +, - (в кавычках)")
-    p.add_argument("--top", type=int, default=5, help="сколько ответов показать")
+    p.add_argument("query", nargs="*", help="query words, +, - (in quotes)")
+    p.add_argument("--top", type=int, default=5, help="number of answers to show")
     p.add_argument("--no-graph", action="store_true",
-                   help="не использовать граф analogy, считать напрямую")
+                   help="do not use the analogy graph; compute directly")
     p.add_argument("--keep-inputs", action="store_true",
-                   help="не исключать входные слова из ответов")
-    p.add_argument("--json", action="store_true", help="машиночитаемый JSON")
-    p.add_argument("--demo", action="store_true", help="два демо из задания")
-    p.add_argument("--bench", action="store_true", help="замер скорости пайплайна")
-    p.add_argument("--repeat", type=int, default=8, help="повторов в --bench")
+                   help="do not exclude input words from answers")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON")
+    p.add_argument("--demo", action="store_true", help="run the two demo queries")
+    p.add_argument("--bench", action="store_true", help="benchmark the pipeline")
+    p.add_argument("--repeat", type=int, default=8, help="repeats in --bench")
     p.add_argument("--fit", action="store_true",
-                   help="переобучить линейный слой и операторы отношений")
+                   help="retrain the linear layer and relation operators")
     p.add_argument("--min-ms", type=int, default=10,
-                   help="минимум времени замеров внутри C++, мс")
+                   help="minimum measurement time inside C++, ms")
     p.add_argument("--model", default=str(DEFAULT_MODEL_DIR),
-                   help="папка all-MiniLM-L6-v2")
+                   help="all-MiniLM-L6-v2 directory")
     p.add_argument("--exe", default=str(DEFAULT_CPP),
-                   help="путь к graph_evolve.exe")
+                   help="path to graph_evolve.exe")
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
@@ -323,11 +323,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.fit:
-            print("Переобучение Text-to-Concept ...")
+            print("Retraining Text-to-Concept ...")
             tr = Translator(model_dir=args.model, refit=True,
                             verbose=True, exe=args.exe)
-            print(f"\n  линейный слой: {PROJECTION_JSON}")
-            print(f"  отношения:     {RELATION_JSON}")
+            print(f"\n  linear layer: {PROJECTION_JSON}")
+            print(f"  relations:     {RELATION_JSON}")
             print(f"  {tr.describe()}")
             return 0
 
@@ -354,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
             _print_result(result, show_top=True, show_cpp=args.verbose)
         return 0
     except (ValueError, KeyError, FileNotFoundError, RuntimeError) as exc:
-        print(f"ошибка: {exc}", file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 1
 
 

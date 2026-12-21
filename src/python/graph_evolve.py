@@ -271,17 +271,17 @@ def main():
     GENERATIONS = 100
     
     print("=" * 60)
-    print(f"ГРАФОВОЕ ЯДРО — {DIGITS}-значное умножение")
+    print(f"GRAPH CORE: {DIGITS}-digit multiplication")
     print("=" * 60)
     
-    print("\n[1] Структурный граф (алгоритм умножения, без эволюции)")
+    print("\n[1] Structural graph (multiplication algorithm, no evolution)")
     struct_graph = build_mul_graph(DIGITS)
-    print(f"    Узлов: {len(struct_graph.nodes)}, параметров: {struct_graph.size()}")
+    print(f"    Nodes: {len(struct_graph.nodes)}, parameters: {struct_graph.size()}")
     acc, t, n = benchmark(struct_graph, n=200, digits=DIGITS)
-    print(f"    Точность: {acc:.4f}  ({int(acc*n*2*DIGITS)}/{n*2*DIGITS} цифр)")
-    print(f"    Время: {t:.3f} сек на {n} примеров = {n/t:.0f} примеров/сек")
+    print(f"    Accuracy: {acc:.4f}  ({int(acc*n*2*DIGITS)}/{n*2*DIGITS} digits)")
+    print(f"    Time: {t:.3f} s for {n} examples = {n/t:.0f} examples/s")
     
-    print("\n[2] Эволюция от структурного старта (мутации в графе)")
+    print("\n[2] Evolution from the structural start (mutations in the graph)")
     train_examples = gen_examples(N_EXAMPLES, DIGITS)
     t0 = time.time()
     best_graph, best_fit = evolve(
@@ -289,22 +289,22 @@ def main():
         digits=DIGITS, init_fn=lambda d: build_mul_graph(d).copy(),
         mutation_rate=0.1, tournament_size=5
     )
-    print(f"    Время эволюции: {time.time()-t0:.1f} сек")
-    print(f"    Лучший fitness: {best_fit:.4f}")
+    print(f"    Evolution time: {time.time()-t0:.1f} s")
+    print(f"    Best fitness: {best_fit:.4f}")
     
-    print("\n[3] Финальный бенчмарк лучшего графа на 1000 свежих примерах")
+    print("\n[3] Final benchmark of the best graph on 1000 fresh examples")
     acc, t, n = benchmark(best_graph, n=1000, digits=DIGITS)
-    print(f"    Точность: {acc:.4f}")
-    print(f"    Время: {t:.3f} сек на {n} примеров = {n/t:.0f} примеров/сек")
-    print(f"    Узлов: {len(best_graph.nodes)}, параметров: {best_graph.size()}")
+    print(f"    Accuracy: {acc:.4f}")
+    print(f"    Time: {t:.3f} s for {n} examples = {n/t:.0f} examples/s")
+    print(f"    Nodes: {len(best_graph.nodes)}, parameters: {best_graph.size()}")
     
     print("\n" + "=" * 60)
-    print("СРАВНЕНИЕ")
+    print("COMPARISON")
     print("=" * 60)
-    print(f"Граф: {best_graph.size()} параметров, {n/t:.0f} примеров/сек")
-    print(f"3B трансформер (baseline): ~0.07 задач/сек, 74% на GSM8K")
-    print(f"Ускорение: ~{(n/t)/0.07:.0f}×")
-    print(f"Параметров: {best_graph.size()} vs 3 000 000 000 = в {3_000_000_000/best_graph.size():.0f}× меньше")
+    print(f"Graph: {best_graph.size()} parameters, {n/t:.0f} examples/s")
+    print(f"3B transformer (baseline): ~0.07 tasks/s, 74% on GSM8K")
+    print(f"Speedup: ~{(n/t)/0.07:.0f}x")
+    print(f"Parameters: {best_graph.size()} vs 3,000,000,000 = {3_000_000_000/best_graph.size():.0f}x fewer")
 
 
 if __name__ == "__main__":

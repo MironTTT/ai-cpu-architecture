@@ -20,13 +20,13 @@ MAX_TOKENS = 500
 N_THREADS = 4
 TEMPERATURE = 0.7
 
-print("Загружаю модель...")
+print("Loading model...")
 llm = Llama(model_path=str(MODEL_PATH), n_ctx=4096, n_threads=N_THREADS, verbose=False)
-print("Модель загружена.\n")
+print("Model loaded.\n")
 
 
 def extract_answer(text):
-    m = re.search(r"[Оо]твет[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
+    m = re.search(r"[Aa]nswer[:\s]*\*?\*?\s*([-+]?\d[\d,\.]*)", text)
     if not m:
         return None
     return m.group(1).replace(",", "").replace(".", "").strip()
@@ -57,8 +57,8 @@ def arithmetic_score(text):
 def solve_full(problem):
     prompt = (
         f"{problem}\n\n"
-        "Реши пошагово. В самом конце напиши ровно в таком формате:\n"
-        "Ответ: <число>"
+        "Solve the problem step by step. At the very end write exactly in this format:\n"
+        "Answer: <number>"
     )
     out = llm.create_chat_completion(
         messages=[{"role": "user", "content": prompt}],
@@ -96,7 +96,7 @@ def select_best(samples):
 
 
 def main():
-    print(f"Загружаю GSM8K, первые {N_TASKS} задач...")
+    print(f"Loading GSM8K, first {N_TASKS} tasks...")
     ds = load_dataset("openai/gsm8k", "main", split="test").select(range(N_TASKS))
 
     try:
@@ -105,7 +105,7 @@ def main():
         baseline_by_i = {r["i"]: r for r in baseline_data["results"]}
     except FileNotFoundError:
         baseline_by_i = {}
-        print("WARNING: baseline_results.json не найден — сравнения не будет\n")
+        print("WARNING: baseline_results.json not found, no comparison will be made\n")
 
     correct = 0
     total_completion = 0
@@ -172,13 +172,13 @@ def main():
     avg_total = total_tokens_all / len(ds)
 
     print("\n" + "=" * 60)
-    print("РЕЗУЛЬТАТ BEST-OF-N")
+    print("BEST-OF-N RESULT")
     print("=" * 60)
     print(f"N samples:               {N_SAMPLES}")
     print(f"Accuracy:                {accuracy:.3f}  ({correct}/{len(ds)})")
-    print(f"Ср. completion-токенов:  {avg_comp:.0f} / задача")
-    print(f"Ср. total-токенов:       {avg_total:.0f} / задача")
-    print(f"Время:                   {time.time() - t0:.0f} сек")
+    print(f"Avg. completion tokens:  {avg_comp:.0f} / task")
+    print(f"Avg. total tokens:       {avg_total:.0f} / task")
+    print(f"Time:                    {time.time() - t0:.0f} s")
 
     if baseline_by_i:
         n = min(len(ds), max(baseline_by_i.keys()))
@@ -186,8 +186,8 @@ def main():
                           if baseline_by_i.get(i, {}).get("correct", False))
         base_acc = base_correct / n
         print("\n" + "-" * 60)
-        print(f"Baseline на тех же {n} задачах: {base_acc:.3f}  ({base_correct}/{n})")
-        print(f"Δ accuracy (bon - baseline): {(accuracy - base_acc) * 100:+.1f} п.п.")
+        print(f"Baseline on the same {n} tasks: {base_acc:.3f}  ({base_correct}/{n})")
+        print(f"Δ accuracy (bon - baseline): {(accuracy - base_acc) * 100:+.1f} points")
         print("-" * 60)
 
     OUTPUT_PATH = RESULTS_DIR / "best_of_n_results.json"
@@ -203,7 +203,7 @@ def main():
             "results": results,
         }, f, ensure_ascii=False, indent=2)
 
-    print(f"\nСохранено в {OUTPUT_PATH}")
+    print(f"\nSaved to {OUTPUT_PATH}")
 
 if __name__ == "__main__":
     main()

@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = PROJECT_ROOT / "models" / "qwen2.5-3b-instruct-q4_k_m.gguf"
 
 if not MODEL_PATH.exists():
-    raise SystemExit(f"Модель не найдена: {MODEL_PATH}")
+    raise SystemExit(f"Model not found: {MODEL_PATH}")
 
 llm = Llama(
     model_path=str(MODEL_PATH),
@@ -18,11 +18,11 @@ llm = Llama(
     verbose=False,
 )
 
-ответ = llm.create_chat_completion(
+answer = llm.create_chat_completion(
     messages=[
-        {"role": "user", "content": "Сколько будет 17 * 23? Ответь пошагово."}
+        {"role": "user", "content": "What is 17 * 23? Answer step by step."}
     ],
     max_tokens=300,
 )
 
-print(ответ["choices"][0]["message"]["content"])
+print(answer["choices"][0]["message"]["content"])

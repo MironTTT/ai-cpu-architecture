@@ -272,7 +272,7 @@ def _word_ids(space: SemanticSpace, words: Iterable[str]) -> list[int]:
         except ValueError:
             missing.append(w)
     if missing:
-        raise ValueError(f"слов нет в семантическом лексиконе: {sorted(set(missing))}")
+        raise ValueError(f"words not in the semantic lexicon: {sorted(set(missing))}")
     return out
 
 
@@ -427,9 +427,9 @@ class FactTask(WordTask):
         """Human-readable row: fact, question, answer."""
         role = int(i) % 3
         lex = self.lexicon
-        ask = ("кто", "что делает", "что")[role]
+        ask = ("who", "does what", "what")[role]
         return (
-            f"{self.row_text(i):34s} вопрос: {ask:10s} "
+            f"{self.row_text(i):34s} question: {ask:10s} "
             f"-> {lex.word(int(self.answer_of(i)))}"
         )
 
@@ -537,7 +537,7 @@ class ChainTask(WordTask):
 
     def row_text(self, i: int) -> str:
         a, b, c = (self.lexicon.word(int(j)) for j in self.chains[i])
-        return f"{a} > {b} > {c}   средний: ?"
+        return f"{a} > {b} > {c}   mean: ?"
 
     def describe_row(self, i: int) -> str:
         return f"{self.row_text(i):44s} -> {self.lexicon.word(int(self.chains[i][1]))}"
@@ -638,7 +638,7 @@ def get_semantic_task(
         ids = tuple(tuple(_word_ids(space, t)) for t in raw)
         return AnalogyTask(tuples=ids, vocab_size=space.n_words,
                            kind=kind, width=width)
-    raise ValueError(f"неизвестная задача этапа 7: {name!r}; есть {TASKS}")
+    raise ValueError(f"unknown stage 7 task: {name!r}; available: {TASKS}")
 
 
 def task_from_dataset(
@@ -663,7 +663,7 @@ def task_from_dataset(
         tuples = tuple(tuple(int(x) for x in t) for t in ds["tuples"])
         return AnalogyTask(tuples=tuples, vocab_size=space.n_words, kind=kind,
                            width=width)
-    raise ValueError(f"неизвестная задача в файле: {name!r}")
+    raise ValueError(f"unknown task in file: {name!r}")
 
 
 __all__ = [
